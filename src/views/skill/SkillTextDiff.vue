@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { lineDisplay, lineToken, type SkillDiff } from '@/utils/skillDiff'
+
 const props = defineProps<{ oldText: string; newText: string }>()
 const result = ref<SkillDiff>(), error = ref(''), scroll = ref(0), expanded = ref(new Set<number>())
 let worker: Worker | undefined
-const rowHeight = 28
+const rowHeight = 26
+
 watch(() => [props.oldText, props.newText], () => {
   worker?.terminate(); result.value = undefined; error.value = ''; scroll.value = 0; expanded.value = new Set()
   const current = new Worker(new URL('../../workers/skillDiff.worker.ts', import.meta.url), { type: 'module' })
@@ -16,6 +18,7 @@ watch(() => [props.oldText, props.newText], () => {
   current.onerror = () => { if (worker === current) error.value = '文件差异计算失败，请重试' }
   current.postMessage({ oldText: props.oldText, newText: props.newText })
 }, { immediate: true })
+
 const segments = computed(() => {
   let offset = 0
   return (result.value?.operations || []).flatMap((operation, index) => {
@@ -25,6 +28,7 @@ const segments = computed(() => {
     return parts.map(part => { const value = { operation, index, offset, ...part }; offset += part.count; return value })
   })
 })
+
 const total = computed(() => { const last = segments.value[segments.value.length - 1]; return last ? last.offset + last.count : 0 })
 const first = computed(() => Math.max(0, Math.floor(scroll.value / rowHeight) - 15))
 const rows = computed(() => {
@@ -37,15 +41,19 @@ const rows = computed(() => {
       const { kind, oldStart, newStart, count } = segment.operation
       const oldLine = oldStart + shift, newLine = newStart + shift
       const token = kind === 'insert' ? lineToken(props.newText, result.value!.newOffsets, newLine) : lineToken(props.oldText, result.value!.oldOffsets, oldLine)
-      return { position, kind, oldLine: kind === 'insert' ? '' : oldLine + 1, newLine: kind === 'delete' ? '' : newLine + 1,
-        ...lineDisplay(token), collapsed: segment.collapsed, hidden: count - 6, operationIndex: segment.index }
+      return {
+        position, kind, oldLine: kind === 'insert' ? '' : oldLine + 1, newLine: kind === 'delete' ? '' : newLine + 1,
+        ...lineDisplay(token), collapsed: segment.collapsed, hidden: count - 6, operationIndex: segment.index,
+      }
     })
   })
 })
+
 function expand(index: number) { expanded.value = new Set([...expanded.value, index]) }
 function onScroll(event: Event) { scroll.value = (event.target as HTMLElement).scrollTop }
 onBeforeUnmount(() => { worker?.terminate(); worker = undefined })
 </script>
+
 <template>
   <a-alert v-if="error" type="error" :message="error" show-icon />
   <a-spin v-else-if="!result" class="diff-loading" />
@@ -54,20 +62,144 @@ onBeforeUnmount(() => { worker?.terminate(); worker = undefined })
     <p class="diff-note">统一视图 · − 删除 / + 新增 · 行尾标记包含 LF、CRLF、CR、NONE（无末尾换行）</p>
     <div class="diff-scroll" tabindex="0" aria-label="只读文本差异" @scroll="onScroll">
       <div class="diff-space" :style="{ height: `${total * rowHeight}px` }">
-        <div v-for="row in rows" :key="row.position" class="diff-line" :class="row.collapsed ? 'collapsed' : row.kind" :style="{ top: `${row.position * rowHeight}px` }">
+        <div
+          v-for="row in rows"
+          :key="row.position"
+          class="diff-line"
+          :class="row.collapsed ? 'collapsed' : row.kind"
+          :style="{ top: `${row.position * rowHeight}px` }"
+        >
           <button v-if="row.collapsed" @click="expand(row.operationIndex)">展开 {{ row.hidden }} 行未变化内容</button>
-          <template v-else><span class="number">{{ row.oldLine }}</span><span class="number">{{ row.newLine }}</span><span class="sign">{{ row.kind === 'delete' ? '−' : row.kind === 'insert' ? '+' : ' ' }}</span><code>{{ row.text }}</code><small>{{ row.ending }}</small></template>
+          <template v-else>
+            <span class="number">{{ row.oldLine }}</span>
+            <span class="number">{{ row.newLine }}</span>
+            <span class="sign">{{ row.kind === 'delete' ? '−' : row.kind === 'insert' ? '+' : ' ' }}</span>
+            <code>{{ row.text }}</code>
+            <small class="eol-tag">{{ row.ending }}</small>
+          </template>
         </div>
       </div>
     </div>
     <p v-if="total === 0" class="diff-note">两侧均为空文件</p>
   </div>
 </template>
+
 <style scoped lang="scss">
-.diff-note { padding: 9px 16px; margin: 0; color: $color-text-tertiary; font-size: $font-size-caption; line-height: 1.7; border-bottom: 1px solid $color-border; }.diff-loading { display: block; margin: 60px; }
-.diff-scroll { height: 420px; overflow: auto; background: $color-bg; outline-offset: -2px; }.diff-scroll:focus-visible { outline: 2px solid $color-focus; }
-.diff-space { position: relative; min-width: 100%; width: max-content; }.diff-line { position: absolute; left: 0; right: 0; height: var(--skill-diff-row-height); display: flex; align-items: center; font: #{$skill-font-size-code}/var(--skill-diff-row-height) Consolas, 'SFMono-Regular', monospace; white-space: pre; min-width: max-content; color: $color-text-primary; }
-.diff-line code { font: inherit; min-width: 60px; padding-right: 22px; }.number { width: 44px; flex: none; padding-right: 10px; text-align: right; color: $color-text-tertiary; user-select: none; font-size: $font-size-caption; }.number + .number { border-right: 1px solid $color-border; }.sign { width: 28px; flex: none; text-align: center; user-select: none; }
-.delete { background: theme-alpha('danger', .08); }.insert { background: theme-alpha('success', .08); }.delete .sign { color: $color-danger; }.insert .sign { color: $color-success; }.delete .number { background: theme-alpha('danger', .05); }.insert .number { background: theme-alpha('success', .05); }
-.diff-line small { color: $color-text-tertiary; font-size: $font-size-caption; padding-right: 16px; }.collapsed { background: $color-primary-bg; justify-content: center; border-block: 1px solid $color-border; }.collapsed button { border: 0; background: transparent; color: $color-primary; cursor: pointer; font-size: $font-size-caption; }.collapsed button:focus-visible { outline: 2px solid $color-focus; outline-offset: 1px; }
+.diff-note {
+  padding: 7px 14px;
+  margin: 0;
+  color: $color-text-tertiary;
+  font-size: 11.5px;
+  line-height: 1.6;
+  border-bottom: 1px solid $color-border;
+  background: $color-bg;
+}
+
+.diff-loading {
+  display: block;
+  margin: 60px;
+}
+
+.diff-scroll {
+  height: 440px;
+  overflow: auto;
+  background: $color-bg;
+  outline-offset: -2px;
+
+  &:focus-visible {
+    outline: 2px solid $color-focus;
+  }
+}
+
+.diff-space {
+  position: relative;
+  min-width: 100%;
+  width: max-content;
+}
+
+.diff-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: var(--skill-diff-row-height);
+  display: flex;
+  align-items: center;
+  font: 12.5px/var(--skill-diff-row-height) ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  white-space: pre;
+  min-width: max-content;
+  color: $color-text-primary;
+
+  code {
+    font: inherit;
+    min-width: 60px;
+    padding-right: 16px;
+  }
+}
+
+.number {
+  width: 42px;
+  flex: none;
+  padding-right: 8px;
+  text-align: right;
+  color: $color-text-tertiary;
+  user-select: none;
+  font-size: 11.5px;
+
+  & + .number {
+    border-right: 1px solid $color-border;
+  }
+}
+
+.sign {
+  width: 24px;
+  flex: none;
+  text-align: center;
+  user-select: none;
+  font-weight: 600;
+}
+
+.delete {
+  background: theme-alpha('danger', 0.08);
+
+  .sign { color: $color-danger; }
+  .number { background: theme-alpha('danger', 0.05); }
+}
+
+.insert {
+  background: theme-alpha('success', 0.08);
+
+  .sign { color: $color-success; }
+  .number { background: theme-alpha('success', 0.05); }
+}
+
+.eol-tag {
+  margin-right: 14px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid $color-border;
+  color: $color-text-tertiary;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.collapsed {
+  background: $color-primary-bg;
+  justify-content: center;
+  border-block: 1px solid $color-border;
+
+  button {
+    border: 0;
+    background: transparent;
+    color: $color-primary;
+    cursor: pointer;
+    font-family: $font-family;
+    font-size: $font-size-caption;
+    font-weight: 500;
+
+    &:focus-visible {
+      outline: 2px solid $color-focus;
+      outline-offset: 1px;
+    }
+  }
+}
 </style>
