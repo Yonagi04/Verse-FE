@@ -49,3 +49,29 @@ $font-size-title: 24px;
 $font-size-h2: 20px;
 $font-size-h3: 16px;
 $font-size-caption: 12px;
+
+// Skill 模块统一对齐 Verse 后台 14px/12px 视觉标尺，正文阅读区（SKILL.md）独立保留 14.5px。
+$skill-font-size-body: $font-size-body;
+$skill-font-size-secondary: $font-size-caption;
+$skill-font-size-code: 13px;
+$skill-font-size-prose: 14.5px;
+
+@mixin skill-page-typography($body-size: $skill-font-size-body, $secondary-size: $skill-font-size-secondary) {
+  font-size: $body-size;
+  line-height: 1.55;
+
+  :deep(button), :deep(input), :deep(textarea), :deep(select) {
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  :deep(small) { font-size: $secondary-size; }
+
+  :deep(.ant-btn), :deep(.ant-input), :deep(.ant-select-selection-item),
+  :deep(.ant-form-item-label > label), :deep(.ant-radio-wrapper),
+  :deep(.ant-radio-button-wrapper), :deep(.ant-checkbox-wrapper),
+  :deep(.ant-alert-message) { font-size: $body-size; }
+
+  :deep(.ant-form-item-explain), :deep(.ant-alert-description),
+  :deep(.ant-tag) { font-size: $secondary-size; }
+}

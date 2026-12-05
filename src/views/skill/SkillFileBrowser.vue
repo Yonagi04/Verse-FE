@@ -40,10 +40,12 @@ async function load() {
     if (turn === listTurn && !parsed.cancelled) error.value = parsed.message
   } finally { if (turn === listTurn) loading.value = false }
 }
+
 function toggle(node: SkillFileNode) {
   if (expanded.value.has(node.path)) expanded.value.delete(node.path)
   else expanded.value.add(node.path)
 }
+
 async function select(path: string) {
   previewController?.abort(); previewController = new AbortController()
   const turn = ++previewTurn
@@ -58,62 +60,263 @@ async function select(path: string) {
     if (turn === previewTurn && !parsed.cancelled) previewError.value = parsed.message
   } finally { if (turn === previewTurn) previewLoading.value = false }
 }
+
 watch([() => props.skillId, () => props.versionId], load, { immediate: true })
 onBeforeUnmount(() => { listTurn++; previewTurn++; listController?.abort(); previewController?.abort() })
 </script>
+
 <template>
   <section class="file-browser" aria-label="Skill 包文件">
-    <div class="files-heading"><h2>文件</h2><span v-if="result">共 {{ result.items.length }} 个文件</span></div>
-    <a-alert v-if="error" type="error" show-icon :message="error"><template #action><a-button @click="load">重试</a-button></template></a-alert>
+    <a-alert v-if="error" type="error" show-icon :message="error" class="browser-alert">
+      <template #action><a-button size="small" @click="load">重试</a-button></template>
+    </a-alert>
     <a-spin :spinning="loading">
       <div v-if="result" class="files-layout">
         <nav class="file-tree" aria-label="文件目录">
-          <button type="button" class="tree-root" :aria-expanded="rootExpanded" aria-label="展开或收起根目录" @click="rootExpanded = !rootExpanded">
-            <FolderOpenOutlined v-if="rootExpanded" /><FolderOutlined v-else />
-            <strong>{{ result.rootName }}</strong>
-            <DownOutlined v-if="rootExpanded" /><RightOutlined v-else />
-          </button>
-          <ul v-if="rootExpanded" class="tree-list">
-            <li v-for="node in visible" :key="node.path" :style="{ paddingLeft: `${12 + node.depth * 16}px` }" :class="{ selected: selected === node.path }">
-              <button v-if="node.directory" type="button" class="folder-button" :aria-label="(expanded.has(node.path) ? '收起 ' : '展开 ') + node.path" :aria-expanded="expanded.has(node.path)" @click="toggle(node)">
-                <FolderOpenOutlined v-if="expanded.has(node.path)" /><FolderOutlined v-else />
-                <span class="node-name" :title="node.path">{{ node.name }}</span>
-                <DownOutlined v-if="expanded.has(node.path)" /><RightOutlined v-else />
-              </button>
-              <button v-else type="button" class="file-button" :aria-pressed="selected === node.path" :title="node.path" @click="select(node.path)"><FileOutlined /><span class="node-name">{{ node.name }}</span></button>
-            </li>
-          </ul>
-          <p v-if="result.items.length === 0" class="tree-empty">包内暂无文件</p>
+          <div class="files-heading">
+            <h2>文件目录</h2>
+            <span>共 {{ result.items.length }} 个文件</span>
+          </div>
+          <div class="tree-body">
+            <button
+              type="button"
+              class="tree-root"
+              :aria-expanded="rootExpanded"
+              aria-label="展开或收起根目录"
+              @click="rootExpanded = !rootExpanded"
+            >
+              <DownOutlined v-if="rootExpanded" class="caret" /><RightOutlined v-else class="caret" />
+              <FolderOpenOutlined v-if="rootExpanded" /><FolderOutlined v-else />
+              <strong>{{ result.rootName }}</strong>
+            </button>
+            <ul v-if="rootExpanded" class="tree-list">
+              <li
+                v-for="node in visible"
+                :key="node.path"
+                :style="{ paddingLeft: `${12 + node.depth * 14}px` }"
+                :class="{ selected: selected === node.path }"
+              >
+                <button
+                  v-if="node.directory"
+                  type="button"
+                  class="folder-button"
+                  :aria-label="(expanded.has(node.path) ? '收起 ' : '展开 ') + node.path"
+                  :aria-expanded="expanded.has(node.path)"
+                  @click="toggle(node)"
+                >
+                  <DownOutlined v-if="expanded.has(node.path)" class="caret" /><RightOutlined v-else class="caret" />
+                  <FolderOpenOutlined v-if="expanded.has(node.path)" /><FolderOutlined v-else />
+                  <span class="node-name" :title="node.path">{{ node.name }}</span>
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="file-button"
+                  :aria-pressed="selected === node.path"
+                  :title="node.path"
+                  @click="select(node.path)"
+                >
+                  <FileOutlined />
+                  <span class="node-name">{{ node.name }}</span>
+                </button>
+              </li>
+            </ul>
+            <p v-if="result.items.length === 0" class="tree-empty">包内暂无文件</p>
+          </div>
         </nav>
+
         <div class="preview-panel">
           <a-spin :spinning="previewLoading">
-            <a-alert v-if="previewError" type="error" show-icon :message="previewError"><template #action><a-button @click="select(selected)">重试</a-button></template></a-alert>
+            <a-alert v-if="previewError" type="error" show-icon :message="previewError" class="preview-alert">
+              <template #action><a-button size="small" @click="select(selected)">重试</a-button></template>
+            </a-alert>
             <SkillFilePreview v-else-if="preview" :file="preview" />
-            <div v-else class="preview-placeholder" role="status">{{ previewLoading ? '正在读取文件…' : '选择左侧文件查看内容' }}</div>
+            <div v-else class="preview-placeholder" role="status">
+              {{ previewLoading ? '正在读取文件…' : '选择左侧文件查看内容' }}
+            </div>
           </a-spin>
         </div>
       </div>
     </a-spin>
   </section>
 </template>
+
 <style scoped lang="scss">
-.file-browser { min-width: 0; }
-.files-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
-.files-heading h2 { margin: 0; font-size: 20px; color: $color-text-primary; }
-.files-heading > span { font-size: 12px; color: $color-text-tertiary; }
-.files-layout { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 380px; }
-.file-tree { min-width: 0; padding-right: 12px; border-right: 1px solid $color-border; }
-.file-tree button { border: 0; padding: 8px 6px; background: transparent; color: inherit; cursor: pointer; border-radius: 4px; }
-.file-tree button:hover { background: $color-bg-hover; }
-.tree-root, .folder-button, .file-button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; text-align: left; font-size: 14px; line-height: 24px; }
-.file-tree button > .anticon { flex: none; font-size: 16px; }
-.tree-root strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.tree-list { list-style: none; margin: 0; padding: 0; max-height: 510px; overflow: auto; }
-.tree-list li { padding: 0 4px; min-height: 40px; border-radius: 4px; }
-.tree-list li.selected { background: $color-primary-bg; color: $color-primary; }
-.node-name { flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
-.preview-panel { min-width: 0; padding-left: 16px; }
-.preview-placeholder { min-height: 330px; display: grid; place-items: center; padding: 24px; font-size: 13px; color: $color-text-tertiary; }
-.tree-empty { padding: 10px 12px; color: $color-text-tertiary; font-size: 11px; }
-@media(max-width: 650px) { .files-layout { grid-template-columns: 1fr; }.file-tree { padding-right: 0; padding-bottom: 16px; border-right: 0; border-bottom: 1px solid $color-border; }.preview-panel { padding-left: 0; padding-top: 16px; }.tree-list { max-height: 220px; } }
+.file-browser {
+  min-width: 0;
+}
+
+.browser-alert {
+  margin: 16px;
+}
+
+.files-layout {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  min-height: 440px;
+}
+
+.file-tree {
+  min-width: 0;
+  border-right: 1px solid $color-border;
+  background: $color-bg-secondary;
+  display: flex;
+  flex-direction: column;
+}
+
+.files-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid $color-border;
+
+  h2 {
+    margin: 0;
+    font-size: $font-size-caption;
+    font-weight: 600;
+    color: $color-text-secondary;
+  }
+
+  > span {
+    font-size: $font-size-caption;
+    color: $color-text-tertiary;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.tree-body {
+  padding: 6px;
+  overflow: auto;
+  max-height: 540px;
+}
+
+.file-tree button {
+  border: 0;
+  padding: 6px 8px;
+  background: transparent;
+  color: $color-text-secondary;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.14s, color 0.14s;
+
+  &:hover {
+    background: $color-bg-hover;
+    color: $color-text-primary;
+  }
+
+  &:focus-visible {
+    outline: 2px solid $color-focus;
+    outline-offset: -2px;
+  }
+}
+
+.tree-root,
+.folder-button,
+.file-button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  min-height: 32px;
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 20px;
+}
+
+.tree-root {
+  color: $color-text-primary;
+  font-weight: 600;
+
+  strong {
+    flex: 1;
+    min-width: 0;
+    font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+    overflow-wrap: anywhere;
+  }
+}
+
+.file-tree button > .anticon {
+  flex: none;
+  font-size: 13px;
+}
+
+.caret {
+  font-size: 10px !important;
+  color: $color-text-tertiary;
+}
+
+.tree-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+
+  li {
+    border-radius: 6px;
+    margin-bottom: 1px;
+
+    &.selected {
+      background: var(--verse-selected);
+
+      button {
+        color: $color-primary;
+        font-weight: 550;
+
+        &:hover {
+          background: transparent;
+        }
+      }
+    }
+  }
+}
+
+.node-name {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.preview-panel {
+  min-width: 0;
+  background: $color-bg;
+}
+
+.preview-alert {
+  margin: 16px;
+}
+
+.preview-placeholder {
+  min-height: 360px;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  font-size: $font-size-body;
+  color: $color-text-tertiary;
+}
+
+.tree-empty {
+  padding: 12px;
+  margin: 0;
+  color: $color-text-tertiary;
+  font-size: $font-size-caption;
+}
+
+@media (max-width: 720px) {
+  .files-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .file-tree {
+    border-right: 0;
+    border-bottom: 1px solid $color-border;
+  }
+
+  .tree-body {
+    max-height: 200px;
+  }
+}
 </style>
