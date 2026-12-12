@@ -6,7 +6,7 @@ import type { Attempt, WorkbenchResource, WorkbenchModel, WorkbenchEvent, Workbe
 
 const root = (tenant: string) => `/tenants/${tenant}/playground/workbench`
 export const workbenchModels = (t: string): Promise<WorkbenchModel[]> => request.get(`${root(t)}/models`)
-export const workbenchList = (t: string, kind = 'groups', keyword = ''): Promise<WorkbenchResource[]> => request.get(`${root(t)}/${kind}`, { params: { keyword } })
+export const workbenchList = (t: string, kind = 'groups', keyword = '', options?: { silentError?: boolean }): Promise<WorkbenchResource[]> => request.get(`${root(t)}/${kind}`, { params: { keyword }, silentError: options?.silentError })
 export const workbenchDetail = (t: string, id: string, kind = 'groups'): Promise<WorkbenchResource> => request.get(`${root(t)}/${kind}/${id}`)
 export const workbenchCreate = (t: string, kind: string, title: string, config: WorkbenchConfig, description = ''): Promise<WorkbenchResource> => request.post(`${root(t)}/${kind}`, { title, config, description })
 export const workbenchUpdate = (t: string, resource: WorkbenchResource, body: object): Promise<WorkbenchResource> => request.put(`${root(t)}/${resource.kind === 'GROUP' ? 'groups' : 'presets'}/${resource.id}`, { ...body, revision: resource.revision })

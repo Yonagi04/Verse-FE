@@ -37,7 +37,7 @@ const tenantStore = useTenantStore()
 const playgroundStore = usePlaygroundStore()
 
 const overviewItems: NavigationItem[] = [
-  { key: '/dashboard', label: '仪表盘', icon: DashboardOutlined },
+  { key: '/dashboard', label: '工作台', icon: DashboardOutlined },
 ]
 
 const managementItems: NavigationItem[] = [
