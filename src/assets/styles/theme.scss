@@ -47,15 +47,18 @@
   --verse-success-rgb: 82, 196, 26;
   --verse-warning-rgb: 250, 173, 20;
   --verse-danger-rgb: 255, 77, 79;
-  // Existing ECharts 6 defaults are retained explicitly so dark -> light restores them.
-  --verse-chart-text: #54555a;
-  --verse-chart-axis: #54555a;
-  --verse-chart-grid: #dbdee4;
-  --verse-chart-tooltip-text: #6d6e73;
-  --verse-chart-tooltip-border: #b7b9be;
-  --verse-chart-line-1: #5070dd;
-  --verse-chart-line-2: #b6d634;
-  --verse-chart-pointer: rgba(129,130,136,0.2);
+  // Cohesive enterprise chart palette aligned with Verse brand blue & teal.
+  --verse-chart-text: #667085;
+  --verse-chart-axis: #d9dee7;
+  --verse-chart-grid: #eef0f4;
+  --verse-chart-tooltip-text: #1f2328;
+  --verse-chart-tooltip-border: #dfe3ea;
+  --verse-chart-line-1: #1677ff;
+  --verse-chart-line-2: #13a8a8;
+  --verse-chart-line-1-fill: rgba(22, 119, 255, 0.14);
+  --verse-chart-line-2-fill: rgba(19, 168, 168, 0.14);
+  --verse-chart-compare: #98a2b3;
+  --verse-chart-pointer: rgba(22, 119, 255, 0.08);
 }
 
 html[data-theme='dark'] {
@@ -109,7 +112,10 @@ html[data-theme='dark'] {
   --verse-chart-tooltip-text: var(--verse-text-primary);
   --verse-chart-tooltip-border: var(--verse-border-input);
   --verse-chart-line-1: var(--verse-link);
-  --verse-chart-line-2: #9dca69;
+  --verse-chart-line-2: #36cfc9;
+  --verse-chart-line-1-fill: rgba(105, 166, 255, 0.18);
+  --verse-chart-line-2-fill: rgba(54, 207, 201, 0.16);
+  --verse-chart-compare: #64748b;
   --verse-chart-pointer: rgba(168,178,193,0.12);
 
   // Dark-only overrides for existing literal colors. The call-site fallback keeps

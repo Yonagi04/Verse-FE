@@ -1,0 +1,2484 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Verse 用量统计看板重新设计交互原型 — 严格对齐 Verse Frontend Design System v1.0">
+  <title>用量统计 · Verse LLM Gateway</title>
+  <style>
+    /* ========== Verse Design Tokens (Aligned with src/assets/styles/theme.scss & variables.scss) ========== */
+    :root {
+      color-scheme: light;
+      --verse-canvas: #fafafa;
+      --verse-sidebar: #ffffff;
+      --verse-surface: #ffffff;
+      --verse-elevated: #ffffff;
+      --verse-subtle: #fafafa;
+      --verse-hover: #f5f7fa;
+      --verse-selected: #eaf3ff;
+      --verse-primary-bg: #f0f6ff;
+      --verse-primary-solid: #1677ff;
+      --verse-primary-hover: #4096ff;
+      --verse-primary-active: #0958d9;
+      --verse-on-primary: #ffffff;
+      --verse-link: #1677ff;
+      --verse-link-hover: #4096ff;
+      --verse-border: #eceef2;
+      --verse-border-strong: #dfe3ea;
+      --verse-border-input: #d9d9d9;
+      --verse-text-primary: #1f2328;
+      --verse-text-secondary: #667085;
+      --verse-text-tertiary: #98a2b3;
+      --verse-text-disabled: #bfbfbf;
+      --verse-success: #389e0d;
+      --verse-success-dot: #52c41a;
+      --verse-success-bg: #f6ffed;
+      --verse-success-border: #b7eb8f;
+      --verse-warning: #d48806;
+      --verse-warning-dot: #faad14;
+      --verse-warning-bg: #fffbe6;
+      --verse-warning-border: #ffe58f;
+      --verse-danger: #cf1322;
+      --verse-danger-dot: #ff4d4f;
+      --verse-danger-bg: #fff1f0;
+      --verse-danger-border: #ffa39e;
+      --verse-overlay: rgba(15, 23, 42, 0.42);
+      --verse-focus: rgba(22, 119, 255, 0.35);
+      --verse-shadow-light: 0 2px 8px rgba(0, 0, 0, 0.06);
+      --verse-shadow-float: 0 8px 24px rgba(15, 23, 42, 0.10);
+
+      /* Cohesive Enterprise Chart Palette (Replacing default chartreuse #b6d634) */
+      --chart-series-1: #1677ff;
+      --chart-series-1-fill: rgba(22, 119, 255, 0.14);
+      --chart-series-2: #13a8a8;
+      --chart-series-2-fill: rgba(19, 168, 168, 0.14);
+      --chart-series-3: #597ef7;
+      --chart-series-4: #722ed1;
+      --chart-series-5: #fa8c16;
+      --chart-series-6: #98a2b3;
+      --chart-compare: #98a2b3;
+      --chart-grid: #eef0f4;
+      --chart-axis: #d9dee7;
+      --chart-text: #667085;
+
+      /* Layout Tokens */
+      --sidebar-width: 240px;
+      --header-height: 64px;
+      --radius-input: 8px;
+      --radius-button: 8px;
+      --radius-card: 12px;
+      --radius-drawer: 16px;
+      --font-sans: 'Inter', 'PingFang SC', 'Microsoft YaHei', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: ui-monospace, 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+    }
+
+    html[data-theme='dark'] {
+      color-scheme: dark;
+      --verse-canvas: #101318;
+      --verse-sidebar: #151a21;
+      --verse-surface: #191f28;
+      --verse-elevated: #202733;
+      --verse-subtle: #1c232d;
+      --verse-hover: #252e3b;
+      --verse-selected: #1c2c44;
+      --verse-primary-bg: #1c2c44;
+      --verse-primary-solid: #1668dc;
+      --verse-primary-hover: #3c89e8;
+      --verse-primary-active: #1554ad;
+      --verse-link: #69a6ff;
+      --verse-link-hover: #91beff;
+      --verse-border: #28313f;
+      --verse-border-strong: #364152;
+      --verse-border-input: #475569;
+      --verse-text-primary: #e6eaf0;
+      --verse-text-secondary: #a8b2c1;
+      --verse-text-tertiary: #7f8ca0;
+      --verse-text-disabled: #5c687a;
+      --verse-success: #73d13d;
+      --verse-success-dot: #73d13d;
+      --verse-success-bg: #172b22;
+      --verse-success-border: #2c4a35;
+      --verse-warning: #ffc53d;
+      --verse-warning-dot: #ffc53d;
+      --verse-warning-bg: #302614;
+      --verse-warning-border: #59441d;
+      --verse-danger: #ff7875;
+      --verse-danger-dot: #ff7875;
+      --verse-danger-bg: #361f26;
+      --verse-danger-border: #6b303a;
+      --verse-overlay: rgba(0, 0, 0, 0.62);
+      --verse-shadow-light: 0 2px 8px rgba(0, 0, 0, 0.25);
+      --verse-shadow-float: 0 10px 28px rgba(0, 0, 0, 0.42);
+
+      --chart-series-1: #5b9dff;
+      --chart-series-1-fill: rgba(91, 157, 255, 0.18);
+      --chart-series-2: #36cfc9;
+      --chart-series-2-fill: rgba(54, 207, 201, 0.16);
+      --chart-series-3: #85a5ff;
+      --chart-series-4: #b37feb;
+      --chart-series-5: #ffc069;
+      --chart-series-6: #64748b;
+      --chart-compare: #64748b;
+      --chart-grid: #252e3c;
+      --chart-axis: #364152;
+      --chart-text: #94a3b8;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: var(--verse-text-primary); background: var(--verse-canvas); -webkit-font-smoothing: antialiased; }
+    button, input, select { font: inherit; color: inherit; }
+    button { cursor: pointer; background: transparent; border: 0; }
+    button:disabled { cursor: not-allowed; opacity: .5; }
+    a { color: var(--verse-link); text-decoration: none; }
+    a:hover { color: var(--verse-link-hover); }
+    button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid var(--verse-focus); outline-offset: 2px; }
+    [hidden] { display: none !important; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--verse-border-input); border-radius: 3px; }
+
+    /* ========== App Shell (Faithful to AppLayout.vue & SideMenu.vue) ========== */
+    .app-shell { display: flex; min-height: 100vh; }
+
+    .app-sider {
+      position: fixed; inset: 0 auto 0 0; z-index: 30;
+      width: var(--sidebar-width);
+      background: var(--verse-sidebar);
+      border-right: 1px solid var(--verse-border);
+      display: flex; flex-direction: column;
+      transition: width .2s ease, transform .2s ease;
+    }
+    .app-shell.sider-collapsed { --sidebar-width: 80px; }
+
+    .brand-row {
+      height: var(--header-height); padding: 0 14px 0 16px;
+      display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+    }
+    .brand-lockup { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-mark {
+      width: 30px; height: 30px; border-radius: var(--radius-button);
+      background: var(--verse-primary-solid); color: var(--verse-on-primary);
+      display: grid; place-items: center; font-size: 16px; font-weight: 600; flex-shrink: 0;
+      box-shadow: 0 2px 8px rgba(22, 119, 255, 0.22);
+    }
+    .brand-word { font-size: 18px; font-weight: 600; letter-spacing: .3px; color: var(--verse-text-primary); }
+    .collapse-btn {
+      width: 32px; height: 32px; border-radius: var(--radius-button);
+      display: grid; place-items: center; color: var(--verse-text-secondary);
+      transition: background .15s, color .15s;
+    }
+    .collapse-btn:hover { background: var(--verse-hover); color: var(--verse-text-primary); }
+    .app-shell.sider-collapsed .brand-row { justify-content: center; padding: 0; }
+    .app-shell.sider-collapsed .brand-word,
+    .app-shell.sider-collapsed .collapse-btn,
+    .app-shell.sider-collapsed .tenant-copy,
+    .app-shell.sider-collapsed .tenant-arrow,
+    .app-shell.sider-collapsed .section-label,
+    .app-shell.sider-collapsed .menu-label,
+    .app-shell.sider-collapsed .group-arrow,
+    .app-shell.sider-collapsed .submenu,
+    .app-shell.sider-collapsed .user-copy { display: none; }
+
+    /* Tenant Switcher */
+    .tenant-switcher { position: relative; padding: 4px 10px 10px; flex-shrink: 0; }
+    .tenant-trigger {
+      width: 100%; min-height: 52px; padding: 6px 8px;
+      border: 1px solid var(--verse-border); border-radius: var(--radius-button);
+      background: var(--verse-surface);
+      display: flex; align-items: center; gap: 9px; text-align: left;
+      transition: background .15s, border-color .15s;
+    }
+    .tenant-trigger:hover { background: var(--verse-hover); border-color: var(--verse-border-strong); }
+    .app-shell.sider-collapsed .tenant-trigger { justify-content: center; padding: 6px 0; }
+    .tenant-mark {
+      width: 30px; height: 30px; border-radius: 7px; flex-shrink: 0;
+      background: rgba(22, 119, 255, 0.10); color: var(--verse-link);
+      display: grid; place-items: center; font-weight: 600; font-size: 13px;
+    }
+    .tenant-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .tenant-copy strong { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .tenant-copy small { font-size: 11px; color: var(--verse-text-secondary); }
+    .tenant-arrow { color: var(--verse-text-tertiary); flex-shrink: 0; }
+    .tenant-menu {
+      position: absolute; top: calc(100% - 4px); left: 10px; width: 248px; z-index: 50;
+      padding: 8px; border: 1px solid var(--verse-border); border-radius: var(--radius-card);
+      background: var(--verse-elevated); box-shadow: var(--verse-shadow-float);
+    }
+    .tenant-menu-head { padding: 4px 6px 8px; font-size: 12px; color: var(--verse-text-secondary); }
+    .tenant-opt {
+      width: 100%; padding: 8px; border-radius: var(--radius-button);
+      display: flex; align-items: center; gap: 9px; text-align: left;
+    }
+    .tenant-opt:hover { background: var(--verse-hover); }
+    .tenant-opt.active { background: var(--verse-selected); }
+    .tenant-opt .check { margin-left: auto; color: var(--verse-link); }
+
+    /* Side Navigation */
+    .side-nav { flex: 1; overflow-y: auto; padding: 10px; }
+    .nav-section + .nav-section { margin-top: 18px; }
+    .section-label { padding: 0 10px 6px; font-size: 12px; font-weight: 500; color: var(--verse-text-tertiary); letter-spacing: .04em; }
+    .menu-btn, .submenu-btn {
+      width: 100%; display: flex; align-items: center; border-radius: var(--radius-button);
+      color: var(--verse-text-secondary); transition: background .15s, color .15s;
+    }
+    .menu-btn { min-height: 40px; padding: 0 10px; gap: 11px; margin: 2px 0; }
+    .app-shell.sider-collapsed .menu-btn { justify-content: center; padding: 0; }
+    .menu-btn:hover, .submenu-btn:hover { background: var(--verse-hover); color: var(--verse-text-primary); }
+    .menu-btn.has-active-child { color: var(--verse-text-primary); font-weight: 500; }
+    .menu-btn.active, .submenu-btn.active { background: rgba(22, 119, 255, 0.09); color: var(--verse-link); font-weight: 500; }
+    html[data-theme='dark'] .menu-btn.active,
+    html[data-theme='dark'] .submenu-btn.active { background: var(--verse-selected); }
+    .group-arrow { margin-left: auto; color: var(--verse-text-tertiary); transition: transform .15s; }
+    .group-arrow.expanded { transform: rotate(90deg); }
+    .submenu { padding: 2px 0 4px; }
+    .submenu-btn { position: relative; min-height: 36px; padding: 0 10px 0 38px; margin: 1px 0; }
+    .submenu-rail { position: absolute; left: 18px; top: 0; bottom: 0; width: 1px; background: var(--verse-border); }
+    .submenu-btn.active .submenu-rail { width: 2px; background: var(--verse-link); }
+
+    /* Sidebar User Area */
+    .sider-foot { padding: 10px; border-top: 1px solid var(--verse-border); flex-shrink: 0; }
+    .user-pill {
+      width: 100%; height: 50px; padding: 6px 8px; border-radius: var(--radius-button);
+      display: flex; align-items: center; gap: 10px; text-align: left;
+    }
+    .user-pill:hover { background: var(--verse-hover); }
+    .app-shell.sider-collapsed .user-pill { justify-content: center; padding: 0; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+      background: #2f54eb; color: #fff; display: grid; place-items: center;
+      font-size: 13px; font-weight: 600;
+    }
+    .user-copy { min-width: 0; display: flex; flex-direction: column; }
+    .user-copy strong { font-size: 13px; font-weight: 500; color: var(--verse-text-primary); }
+    .user-copy small { font-size: 11px; color: var(--verse-text-tertiary); }
+
+    /* Main Layout */
+    .main-column {
+      flex: 1; min-width: 0; margin-left: var(--sidebar-width);
+      display: flex; flex-direction: column; min-height: 100vh;
+      transition: margin-left .2s ease;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 20; height: var(--header-height);
+      background: var(--verse-surface); border-bottom: 1px solid var(--verse-border);
+      padding: 0 24px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .topbar-left, .topbar-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .mobile-menu-btn { display: none; width: 36px; height: 36px; border-radius: var(--radius-button); place-items: center; color: var(--verse-text-primary); }
+    .mobile-menu-btn:hover { background: var(--verse-hover); }
+
+    /* Prototype Review Controls in Topbar (Subtle & Unintrusive) */
+    .proto-bar {
+      display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      padding: 4px 8px; border-radius: var(--radius-button);
+      background: var(--verse-subtle); border: 1px solid var(--verse-border);
+      font-size: 12px; color: var(--verse-text-secondary);
+    }
+    .proto-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--verse-link); }
+    .proto-select {
+      height: 26px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid var(--verse-border-strong); background: var(--verse-surface);
+      font-size: 12px; color: var(--verse-text-primary); cursor: pointer;
+    }
+    .icon-btn {
+      width: 34px; height: 34px; border-radius: var(--radius-button);
+      display: inline-grid; place-items: center; color: var(--verse-text-secondary);
+      border: 1px solid transparent; transition: background .15s, color .15s, border-color .15s;
+    }
+    .icon-btn:hover { background: var(--verse-hover); color: var(--verse-text-primary); }
+    .icon-btn.bordered { border-color: var(--verse-border-input); background: var(--verse-surface); }
+    .icon-btn.bordered:hover { border-color: var(--verse-link); color: var(--verse-link); }
+
+    /* Content Area */
+    .content { padding: 24px; flex: 1; }
+    .usage-container { max-width: 1440px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+    /* ========== Buttons & Inputs (Verse Standards: 8px radius, crisp borders) ========== */
+    .btn {
+      height: 36px; padding: 0 14px; border-radius: var(--radius-button);
+      border: 1px solid var(--verse-border-input); background: var(--verse-surface);
+      color: var(--verse-text-primary); font-size: 13px; font-weight: 500;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      white-space: nowrap; transition: all .15s ease;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--verse-link); color: var(--verse-link); }
+    .btn.primary { background: var(--verse-primary-solid); border-color: var(--verse-primary-solid); color: var(--verse-on-primary); }
+    .btn.primary:hover:not(:disabled) { background: var(--verse-primary-hover); border-color: var(--verse-primary-hover); color: var(--verse-on-primary); }
+    .btn.text { border-color: transparent; background: transparent; color: var(--verse-text-secondary); padding: 0 8px; }
+    .btn.text:hover:not(:disabled) { color: var(--verse-link); background: var(--verse-hover); }
+    .btn.link { border-color: transparent; background: transparent; color: var(--verse-link); padding: 0 4px; height: auto; }
+    .btn.link:hover:not(:disabled) { color: var(--verse-link-hover); text-decoration: underline; }
+    .btn.sm { height: 32px; padding: 0 10px; font-size: 13px; }
+
+    .svg-icon { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+    .svg-icon.md { width: 17px; height: 17px; }
+    .spin { animation: spin .7s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ========== Page Header ========== */
+    .page-header {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .page-title { font-size: 24px; font-weight: 600; line-height: 1.3; letter-spacing: -.01em; color: var(--verse-text-primary); }
+    .status-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 9px; border-radius: 6px; font-size: 12px;
+      background: var(--verse-surface); border: 1px solid var(--verse-border); color: var(--verse-text-secondary);
+    }
+    .status-chip .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--verse-success-dot); }
+    .status-chip.warn .dot { background: var(--verse-warning-dot); }
+    .page-desc { margin-top: 6px; font-size: 13px; color: var(--verse-text-secondary); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .page-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* Dropdown Menu */
+    .dropdown-wrap { position: relative; }
+    .dropdown-menu {
+      position: absolute; top: calc(100% + 6px); right: 0; min-width: 176px; z-index: 40;
+      padding: 5px; border-radius: 10px; border: 1px solid var(--verse-border);
+      background: var(--verse-elevated); box-shadow: var(--verse-shadow-float);
+    }
+    .dropdown-item {
+      width: 100%; padding: 8px 10px; border-radius: 6px; text-align: left;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 13px; color: var(--verse-text-primary);
+    }
+    .dropdown-item:hover { background: var(--verse-hover); color: var(--verse-link); }
+    .dropdown-item small { font-size: 11px; color: var(--verse-text-tertiary); }
+    .dropdown-divider { height: 1px; background: var(--verse-border); margin: 4px 6px; }
+
+    /* ========== Compact Filter Toolbar (Replaces Heavy Form Card) ========== */
+    .filter-bar {
+      background: var(--verse-surface);
+      border: 1px solid var(--verse-border);
+      border-radius: var(--radius-card);
+      padding: 12px 16px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .filter-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    }
+    .filter-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+    .segmented {
+      display: inline-flex; padding: 2px; border-radius: var(--radius-input);
+      background: var(--verse-subtle); border: 1px solid var(--verse-border);
+    }
+    .seg-btn {
+      height: 30px; padding: 0 11px; border-radius: 6px; font-size: 13px; font-weight: 500;
+      color: var(--verse-text-secondary); transition: all .15s; white-space: nowrap;
+    }
+    .seg-btn:hover { color: var(--verse-text-primary); }
+    .seg-btn.active {
+      background: var(--verse-surface); color: var(--verse-link);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+    html[data-theme='dark'] .seg-btn.active { background: var(--verse-elevated); }
+
+    .date-range-box {
+      display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px;
+      border: 1px solid var(--verse-border-input); border-radius: var(--radius-input);
+      background: var(--verse-surface); font-size: 13px; color: var(--verse-text-secondary);
+    }
+    .date-range-box:focus-within { border-color: var(--verse-link); }
+    .date-range-box input[type='date'] {
+      border: 0; outline: 0; background: transparent; color: var(--verse-text-primary);
+      font-size: 13px; width: 118px; font-variant-numeric: tabular-nums;
+    }
+    .filter-divider { width: 1px; height: 18px; background: var(--verse-border); margin: 0 2px; }
+
+    .control-select {
+      height: 34px; padding: 0 28px 0 10px; border-radius: var(--radius-input);
+      border: 1px solid var(--verse-border-input); background: var(--verse-surface);
+      color: var(--verse-text-primary); font-size: 13px; cursor: pointer;
+      appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2398a2b3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right 9px center;
+      min-width: 148px; transition: border-color .15s;
+    }
+    .control-select:hover, .control-select:focus { border-color: var(--verse-link); outline: none; }
+    .control-select.active-val { border-color: var(--verse-link); background-color: var(--verse-primary-bg); color: var(--verse-link); font-weight: 500; }
+
+    .active-pills-row {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+      padding-top: 8px; border-top: 1px dashed var(--verse-border);
+      font-size: 12px; color: var(--verse-text-tertiary);
+    }
+    .filter-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 2px 8px; border-radius: 6px;
+      background: var(--verse-primary-bg); color: var(--verse-link); font-size: 12px; font-weight: 500;
+    }
+    .filter-pill button { display: grid; place-items: center; width: 14px; height: 14px; border-radius: 3px; color: inherit; opacity: .75; }
+    .filter-pill button:hover { opacity: 1; background: rgba(22, 119, 255, 0.14); }
+
+    /* ========== KPI Strip (4 High-Density Enterprise Cards) ========== */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .kpi-card {
+      background: var(--verse-surface);
+      border: 1px solid var(--verse-border);
+      border-radius: var(--radius-card);
+      padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 10px;
+      transition: border-color .15s;
+      position: relative;
+    }
+    .kpi-card:hover { border-color: var(--verse-border-strong); }
+    .kpi-card.clickable { cursor: pointer; }
+    .kpi-card.clickable:hover { border-color: var(--verse-link); }
+    .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .kpi-label { font-size: 13px; font-weight: 500; color: var(--verse-text-secondary); display: flex; align-items: center; gap: 6px; }
+    .kpi-icon-badge {
+      width: 28px; height: 28px; border-radius: 7px;
+      background: var(--verse-subtle); border: 1px solid var(--verse-border);
+      color: var(--verse-text-secondary); display: grid; place-items: center;
+    }
+    .kpi-value-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .kpi-value { font-size: 26px; font-weight: 650; line-height: 1.2; letter-spacing: -.02em; color: var(--verse-text-primary); }
+    .delta-badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      padding: 2px 7px; border-radius: 6px; font-size: 12px; font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+    .delta-badge.up { background: var(--verse-primary-bg); color: var(--verse-link); }
+    .delta-badge.down { background: var(--verse-success-bg); color: var(--verse-success); }
+    .delta-badge.warn { background: var(--verse-warning-bg); color: var(--verse-warning); }
+    .delta-badge.ok { background: var(--verse-success-bg); color: var(--verse-success); }
+
+    .kpi-foot {
+      padding-top: 10px; border-top: 1px solid var(--verse-border);
+      font-size: 12px; color: var(--verse-text-secondary);
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .split-bar { height: 5px; border-radius: 3px; background: var(--verse-border); overflow: hidden; display: flex; gap: 1px; }
+    .split-seg-1 { background: var(--chart-series-1); }
+    .split-seg-2 { background: var(--chart-series-2); }
+    .split-seg-ok { background: var(--verse-success-dot); }
+    .split-seg-est { background: var(--verse-warning-dot); }
+    .split-seg-unk { background: var(--verse-danger-dot); }
+    .kpi-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .legend-inline { display: inline-flex; align-items: center; gap: 5px; }
+    .swatch { width: 7px; height: 7px; border-radius: 2px; display: inline-block; flex-shrink: 0; }
+    .kpi-meta-row strong { color: var(--verse-text-primary); font-weight: 500; }
+
+    /* ========== Compact Tenant Budget Strip (Optional Contextual Banner) ========== */
+    .budget-strip {
+      background: var(--verse-surface);
+      border: 1px solid var(--verse-border);
+      border-radius: var(--radius-card);
+      padding: 12px 18px;
+      display: flex; align-items: center; justify-content: space-between; gap: 18px; flex-wrap: wrap;
+    }
+    .budget-strip.warning { border-color: var(--verse-warning-border); background: var(--verse-warning-bg); }
+    .budget-title { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--verse-text-primary); white-space: nowrap; }
+    .budget-items { flex: 1; display: grid; grid-template-columns: repeat(3, minmax(170px, 1fr)); gap: 14px; min-width: 280px; }
+    .budget-item { display: flex; flex-direction: column; gap: 5px; }
+    .budget-item-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .budget-item-top span { color: var(--verse-text-secondary); }
+    .budget-item-top strong { color: var(--verse-text-primary); font-weight: 600; }
+    .budget-track { height: 5px; border-radius: 3px; background: var(--verse-border); overflow: hidden; }
+    .budget-fill { height: 100%; border-radius: 3px; background: var(--verse-link); transition: width .25s ease; }
+    .budget-fill.warn { background: var(--verse-warning-dot); }
+    .budget-fill.danger { background: var(--verse-danger-dot); }
+
+    /* ========== Main Bento Analytics Row (8:4 Asymmetric Grid) ========== */
+    .analytics-grid { display: grid; grid-template-columns: minmax(0, 8fr) minmax(320px, 4fr); gap: 16px; align-items: stretch; }
+
+    .card {
+      background: var(--verse-surface);
+      border: 1px solid var(--verse-border);
+      border-radius: var(--radius-card);
+      display: flex; flex-direction: column; min-width: 0;
+    }
+    .card-header {
+      padding: 16px 20px 12px;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      border-bottom: 1px solid var(--verse-border);
+    }
+    .card-title-group { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .card-title { font-size: 15px; font-weight: 600; color: var(--verse-text-primary); display: flex; align-items: center; gap: 8px; }
+    .card-subtitle { font-size: 12px; color: var(--verse-text-tertiary); }
+    .card-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .card-body { padding: 18px 20px; flex: 1; display: flex; flex-direction: column; }
+
+    /* Toggle Switch */
+    .toggle-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--verse-text-secondary); cursor: pointer; user-select: none; }
+    .toggle-input { accent-color: var(--verse-primary-solid); width: 14px; height: 14px; cursor: pointer; }
+
+    /* Trend Chart Container */
+    .chart-legend-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 10px; font-size: 12px; color: var(--verse-text-secondary);
+    }
+    .legend-items { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .legend-dash { width: 14px; height: 0; border-top: 2px dashed var(--chart-compare); }
+    .chart-stage { position: relative; width: 100%; height: 286px; user-select: none; }
+    .chart-stage svg { width: 100%; height: 100%; display: block; overflow: visible; }
+    .chart-tooltip {
+      position: absolute; pointer-events: none; z-index: 15;
+      min-width: 204px; padding: 10px 12px; border-radius: 10px;
+      background: var(--verse-elevated); border: 1px solid var(--verse-border-strong);
+      box-shadow: var(--verse-shadow-float); font-size: 12px;
+      transition: opacity .1s ease;
+    }
+    .tt-head { font-weight: 600; color: var(--verse-text-primary); margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--verse-border); display: flex; justify-content: space-between; }
+    .tt-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 2px 0; color: var(--verse-text-secondary); }
+    .tt-row strong { color: var(--verse-text-primary); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+    .trend-summary-foot {
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--verse-border);
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;
+    }
+    .mini-stat { display: flex; flex-direction: column; gap: 2px; }
+    .mini-stat span { font-size: 12px; color: var(--verse-text-tertiary); }
+    .mini-stat strong { font-size: 13px; font-weight: 600; color: var(--verse-text-primary); }
+
+    /* Structure Donut Card */
+    .donut-layout { display: flex; flex-direction: column; gap: 16px; flex: 1; justify-content: space-between; }
+    .donut-wrap { position: relative; width: 184px; height: 184px; margin: 4px auto 0; }
+    .donut-wrap svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+    .donut-slice { cursor: pointer; transition: opacity .15s, stroke-width .15s; }
+    .donut-center {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; pointer-events: none; padding: 0 18px;
+    }
+    .donut-center span { font-size: 11px; color: var(--verse-text-tertiary); max-width: 116px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .donut-center strong { font-size: 18px; font-weight: 650; color: var(--verse-text-primary); margin-top: 2px; }
+    .donut-center small { font-size: 11px; color: var(--verse-link); margin-top: 2px; font-weight: 500; }
+
+    .donut-list { display: flex; flex-direction: column; gap: 4px; }
+    .donut-row {
+      width: 100%; padding: 7px 8px; border-radius: 8px;
+      display: flex; align-items: center; gap: 8px; text-align: left;
+      transition: background .12s;
+    }
+    .donut-row:hover, .donut-row.active { background: var(--verse-hover); }
+    .donut-row.selected { background: var(--verse-selected); }
+    .donut-name { flex: 1; min-width: 0; font-size: 13px; color: var(--verse-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .donut-val { font-size: 12px; color: var(--verse-text-secondary); white-space: nowrap; }
+    .donut-pct { width: 46px; text-align: right; font-size: 12px; font-weight: 600; color: var(--verse-text-primary); }
+    .donut-hint { font-size: 12px; color: var(--verse-text-tertiary); text-align: center; padding-top: 6px; border-top: 1px solid var(--verse-border); }
+
+    /* ========== Unified Breakdown Table + Inline Bar Workbench ========== */
+    .search-input {
+      height: 34px; width: 200px; padding: 0 10px 0 32px;
+      border: 1px solid var(--verse-border-input); border-radius: var(--radius-input);
+      background: var(--verse-surface); color: var(--verse-text-primary); font-size: 13px;
+    }
+    .search-input:focus { border-color: var(--verse-link); outline: none; }
+    .search-wrap { position: relative; }
+    .search-wrap .svg-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--verse-text-tertiary); pointer-events: none; }
+
+    .table-wrap { width: 100%; overflow-x: auto; }
+    table.usage-table { width: 100%; border-collapse: collapse; min-width: 880px; }
+    .usage-table th {
+      padding: 11px 14px; font-size: 12px; font-weight: 500; color: var(--verse-text-secondary);
+      background: var(--verse-subtle); border-bottom: 1px solid var(--verse-border);
+      text-align: left; white-space: nowrap;
+    }
+    .usage-table th.num, .usage-table td.num { text-align: right; }
+    .usage-table td {
+      padding: 13px 14px; border-bottom: 1px solid var(--verse-border);
+      font-size: 13px; color: var(--verse-text-primary); vertical-align: middle;
+    }
+    .usage-table tbody tr { transition: background .12s; cursor: pointer; }
+    .usage-table tbody tr:hover { background: var(--verse-hover); }
+    .usage-table tbody tr:last-child td { border-bottom: 0; }
+    .usage-table tbody tr.is-highlighted { background: var(--verse-selected); }
+
+    .rank-num {
+      display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px;
+      font-size: 12px; font-weight: 600; color: var(--verse-text-secondary); background: var(--verse-subtle);
+    }
+    .rank-num.top { background: var(--verse-primary-bg); color: var(--verse-link); }
+
+    .entity-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .entity-avatar {
+      width: 28px; height: 28px; border-radius: 7px; flex-shrink: 0;
+      display: grid; place-items: center; font-size: 11px; font-weight: 650;
+      background: var(--verse-subtle); border: 1px solid var(--verse-border); color: var(--verse-text-primary);
+    }
+    .entity-info { min-width: 0; display: flex; flex-direction: column; }
+    .entity-name { font-weight: 500; color: var(--verse-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+    .entity-sub { font-size: 11px; color: var(--verse-text-tertiary); }
+
+    .cell-main { font-weight: 500; color: var(--verse-text-primary); }
+    .cell-main.sorted { color: var(--verse-link); font-weight: 600; }
+    .cell-sub { font-size: 11px; color: var(--verse-text-tertiary); margin-top: 2px; }
+
+    .quality-cell { display: inline-flex; flex-direction: column; gap: 4px; min-width: 118px; }
+    .quality-bar { height: 5px; width: 100%; border-radius: 3px; background: var(--verse-border); overflow: hidden; display: flex; }
+    .quality-text { font-size: 11px; color: var(--verse-text-secondary); display: flex; justify-content: space-between; gap: 8px; }
+
+    .ratio-cell { display: flex; align-items: center; gap: 10px; min-width: 132px; }
+    .ratio-track { flex: 1; height: 6px; border-radius: 3px; background: var(--verse-subtle); border: 1px solid var(--verse-border); overflow: hidden; }
+    .ratio-fill { height: 100%; border-radius: 3px; background: var(--chart-series-1); }
+    .ratio-num { width: 46px; text-align: right; font-size: 12px; font-weight: 600; }
+
+    .row-actions { display: inline-flex; align-items: center; gap: 10px; justify-content: flex-end; }
+
+    /* Horizontal Bar View (Alternative inside same card) */
+    .hbar-list { display: flex; flex-direction: column; gap: 12px; padding: 6px 0; }
+    .hbar-item {
+      display: grid; grid-template-columns: 220px minmax(0, 1fr) 128px; gap: 14px; align-items: center;
+      padding: 8px 10px; border-radius: 8px; cursor: pointer; transition: background .12s;
+    }
+    .hbar-item:hover { background: var(--verse-hover); }
+    .hbar-track { height: 22px; background: var(--verse-subtle); border-radius: 6px; overflow: hidden; position: relative; }
+    .hbar-fill { height: 100%; border-radius: 6px; background: var(--chart-series-1); transition: width .3s ease; min-width: 4px; }
+    .hbar-value { text-align: right; font-size: 13px; font-weight: 600; }
+    .hbar-value small { display: block; font-size: 11px; font-weight: 400; color: var(--verse-text-tertiary); }
+
+    /* ========== Empty State & Alert ========== */
+    .empty-card {
+      background: var(--verse-surface); border: 1px solid var(--verse-border); border-radius: var(--radius-card);
+      padding: 56px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px;
+    }
+    .empty-icon {
+      width: 52px; height: 52px; border-radius: 12px;
+      background: var(--verse-primary-bg); color: var(--verse-link);
+      display: grid; place-items: center;
+    }
+    .empty-card h3 { font-size: 16px; font-weight: 600; }
+    .empty-card p { font-size: 13px; color: var(--verse-text-secondary); max-width: 420px; }
+
+    /* ========== Detail Drawer (520px per Verse Design System) ========== */
+    .drawer-backdrop {
+      position: fixed; inset: 0; z-index: 70; background: var(--verse-overlay);
+      display: flex; justify-content: flex-end;
+    }
+    .drawer-panel {
+      width: 520px; max-width: 100vw; height: 100%;
+      background: var(--verse-surface); border-left: 1px solid var(--verse-border);
+      border-radius: var(--radius-drawer) 0 0 var(--radius-drawer);
+      display: flex; flex-direction: column;
+      box-shadow: -8px 0 32px rgba(0, 0, 0, 0.14);
+      animation: drawerSlide .18s ease-out;
+    }
+    @keyframes drawerSlide { from { transform: translateX(28px); opacity: .6; } to { transform: translateX(0); opacity: 1; } }
+    .drawer-head {
+      padding: 18px 24px; border-bottom: 1px solid var(--verse-border);
+      display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    }
+    .drawer-head h3 { font-size: 17px; font-weight: 600; }
+    .drawer-head p { font-size: 12px; color: var(--verse-text-secondary); margin-top: 3px; }
+    .drawer-body { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 20px; }
+    .drawer-foot {
+      padding: 14px 24px; border-top: 1px solid var(--verse-border);
+      display: flex; align-items: center; justify-content: flex-end; gap: 10px;
+    }
+    .drawer-kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .drawer-stat {
+      padding: 12px 14px; border-radius: 10px; background: var(--verse-subtle); border: 1px solid var(--verse-border);
+    }
+    .drawer-stat span { display: block; font-size: 12px; color: var(--verse-text-secondary); }
+    .drawer-stat strong { display: block; font-size: 19px; font-weight: 650; margin-top: 4px; }
+    .drawer-stat small { display: block; font-size: 11px; color: var(--verse-text-tertiary); margin-top: 3px; }
+
+    .drawer-section h4 { font-size: 13px; font-weight: 600; margin-bottom: 10px; color: var(--verse-text-primary); }
+    .kv-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kv-item {
+      padding: 10px 12px; border: 1px solid var(--verse-border); border-radius: 8px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    }
+    .kv-item span { color: var(--verse-text-secondary); }
+    .kv-item strong { color: var(--verse-text-primary); font-weight: 600; }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 76px; left: 50%; transform: translateX(-50%); z-index: 120;
+      padding: 10px 16px; border-radius: 10px;
+      background: var(--verse-elevated); border: 1px solid var(--verse-border-strong);
+      box-shadow: var(--verse-shadow-float);
+      display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--verse-text-primary);
+    }
+    .toast .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--verse-success-dot); }
+
+    /* Mobile Drawer Overlay for Sider */
+    .mobile-backdrop { display: none; position: fixed; inset: 0; z-index: 25; background: var(--verse-overlay); }
+
+    /* ========== Responsive Breakpoints ========== */
+    @media (max-width: 1200px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .analytics-grid { grid-template-columns: 1fr; }
+      .donut-layout { flex-direction: row; align-items: center; gap: 24px; }
+      .donut-list { flex: 1; }
+      .donut-hint { display: none; }
+    }
+    @media (max-width: 900px) {
+      .budget-items { grid-template-columns: 1fr; }
+      .hbar-item { grid-template-columns: 150px minmax(0, 1fr) 96px; }
+    }
+    @media (max-width: 760px) {
+      .app-sider { transform: translateX(-100%); width: 240px !important; }
+      .app-shell.mobile-open .app-sider { transform: translateX(0); }
+      .app-shell.mobile-open .mobile-backdrop { display: block; }
+      .main-column { margin-left: 0 !important; }
+      .mobile-menu-btn { display: inline-grid; }
+      .topbar { padding: 0 14px; }
+      .content { padding: 16px 12px; }
+      .proto-bar .proto-label { display: none; }
+      .donut-layout { flex-direction: column; align-items: stretch; }
+      .trend-summary-foot { grid-template-columns: 1fr; gap: 8px; }
+      .search-input { width: 100%; }
+    }
+    @media (max-width: 560px) {
+      .kpi-grid { grid-template-columns: 1fr; }
+      .date-range-box { width: 100%; justify-content: space-between; }
+      .control-select { flex: 1; min-width: 130px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Mobile Backdrop -->
+    <div class="mobile-backdrop" id="mobile-backdrop"></div>
+
+    <!-- Sidebar (Matches Verse AppLayout.vue + SideMenu.vue) -->
+    <aside class="app-sider" aria-label="主导航">
+      <div class="brand-row">
+        <div class="brand-lockup" id="brand-expand-btn" title="Verse">
+          <span class="brand-mark">V</span>
+          <span class="brand-word">Verse</span>
+        </div>
+        <button type="button" class="collapse-btn" id="sider-toggle-btn" title="折叠侧边栏" aria-label="折叠侧边栏">
+          <svg class="svg-icon md" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m5-10-3 2 3 2"/></svg>
+        </button>
+      </div>
+
+      <!-- Tenant Switcher -->
+      <div class="tenant-switcher" id="tenant-switcher">
+        <button type="button" class="tenant-trigger" id="tenant-trigger" aria-haspopup="menu" aria-expanded="false">
+          <span class="tenant-mark" id="tenant-mark">北</span>
+          <span class="tenant-copy">
+            <strong id="tenant-name">北辰实验室</strong>
+            <small id="tenant-role">管理员</small>
+          </span>
+          <svg class="svg-icon tenant-arrow" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+        <div class="tenant-menu" id="tenant-menu" hidden role="menu">
+          <div class="tenant-menu-head">已加入的租户（点击切换体验权限）</div>
+          <button type="button" class="tenant-opt active" data-tenant="beichen">
+            <span class="tenant-mark">北</span>
+            <span class="tenant-copy"><strong>北辰实验室</strong><small>管理员 · 可看全员用量</small></span>
+            <svg class="svg-icon check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>
+          </button>
+          <button type="button" class="tenant-opt" data-tenant="personal">
+            <span class="tenant-mark">星</span>
+            <span class="tenant-copy"><strong>星海研发组</strong><small>成员 · 仅看本人用量</small></span>
+            <svg class="svg-icon check" viewBox="0 0 24 24" hidden><path d="m5 12 4 4L19 6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Side Menu -->
+      <nav class="side-nav">
+        <div class="nav-section">
+          <div class="section-label">概览</div>
+          <button type="button" class="menu-btn" data-nav="dashboard">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M3 13h8V3H3zm10 8h8V11h-8zM3 21h8v-6H3zm10-18v6h8V3z"/></svg>
+            <span class="menu-label">仪表盘</span>
+          </button>
+        </div>
+        <div class="nav-section">
+          <div class="section-label">管理</div>
+          <button type="button" class="menu-btn" data-nav="tenants">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span class="menu-label">我的租户</span>
+          </button>
+
+          <button type="button" class="menu-btn" data-nav="llm">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M12 2v4m0 12v4M4.93 4.93l2.83 2.83m8.48 8.48 2.83 2.83M2 12h4m12 0h4M4.93 19.07l2.83-2.83m8.48-8.48 2.83-2.83"/></svg>
+            <span class="menu-label">LLM 服务</span>
+            <svg class="svg-icon group-arrow expanded" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <div class="submenu">
+            <button type="button" class="submenu-btn" data-nav="llm-services"><span class="submenu-rail"></span>服务管理</button>
+            <button type="button" class="submenu-btn" data-nav="api-keys"><span class="submenu-rail"></span>API Key</button>
+          </div>
+
+          <button type="button" class="menu-btn has-active-child" data-nav="usage-group">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-5m5 5V7m5 9v-8"/></svg>
+            <span class="menu-label">用量</span>
+            <svg class="svg-icon group-arrow expanded" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <div class="submenu">
+            <button type="button" class="submenu-btn active" aria-current="page"><span class="submenu-rail"></span>用量统计</button>
+            <button type="button" class="submenu-btn" data-nav="logs"><span class="submenu-rail"></span>调用日志</button>
+          </div>
+
+          <button type="button" class="menu-btn" data-nav="explore">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M9 3h6m-5 0v7L4 20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-10V3"/></svg>
+            <span class="menu-label">探索</span>
+            <svg class="svg-icon group-arrow expanded" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <div class="submenu">
+            <button type="button" class="submenu-btn" data-nav="skills"><span class="submenu-rail"></span>Skill 广场</button>
+            <button type="button" class="submenu-btn" data-nav="playground"><span class="submenu-rail"></span>PlayGround</button>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Sidebar User Area -->
+      <div class="sider-foot">
+        <button type="button" class="user-pill" id="user-pill-btn">
+          <span class="avatar">Y</span>
+          <span class="user-copy">
+            <strong>Yonagi</strong>
+            <small>个人账户</small>
+          </span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="mobile-menu-btn" aria-label="打开菜单">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <div class="proto-bar" aria-label="原型评审控制条">
+            <span class="proto-dot"></span>
+            <span class="proto-label">交互原型 · 场景预览</span>
+            <select id="scene-select" class="proto-select" aria-label="切换页面状态场景">
+              <option value="normal">正常运营态（含预算进度）</option>
+              <option value="warning">预算预警 & 未定价提醒态</option>
+              <option value="empty">筛选无数据空态</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button type="button" class="icon-btn" id="theme-toggle-btn" title="切换浅色 / 深色主题" aria-label="切换主题">
+            <svg id="theme-icon-sun" class="svg-icon md" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+            <svg id="theme-icon-moon" class="svg-icon md" viewBox="0 0 24 24" hidden><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="notif-btn" title="系统通知" aria-label="系统通知">
+            <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="usage-container">
+          <!-- 1. Page Header -->
+          <section class="page-header">
+            <div>
+              <div class="title-row">
+                <h1 class="page-title">用量统计</h1>
+                <span class="status-chip" id="delay-chip">
+                  <span class="dot"></span>
+                  <span>统计延迟约 5 分钟 · 更新于 <span class="tabular" id="updated-time">14:35</span></span>
+                </span>
+              </div>
+              <p class="page-desc" id="scope-desc">
+                当前查看租户「北辰实验室」全员 API 调用的 Token 消耗、预估费用与维度排行
+              </p>
+            </div>
+            <div class="page-actions">
+              <button type="button" class="btn" id="refresh-btn" title="刷新统计快照">
+                <svg class="svg-icon" id="refresh-icon" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+                刷新
+              </button>
+              <div class="dropdown-wrap" id="export-dropdown">
+                <button type="button" class="btn primary" id="export-btn" aria-haspopup="menu" aria-expanded="false">
+                  <svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4m4-5 5 5 5-5m-5 5V3"/></svg>
+                  导出报表
+                  <svg class="svg-icon" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+                <div class="dropdown-menu" id="export-menu" hidden role="menu">
+                  <button type="button" class="dropdown-item" data-export="timeseries"><span>导出趋势报表</span><small>XLSX</small></button>
+                  <button type="button" class="dropdown-item" data-export="breakdown"><span>导出维度排行</span><small>Top 100</small></button>
+                  <div class="dropdown-divider"></div>
+                  <button type="button" class="dropdown-item" data-export="raw"><span>导出原始明细</span><small>按当前筛选</small></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. Compact Global Filter Bar -->
+          <section class="filter-bar" aria-label="全局数据筛选">
+            <div class="filter-row">
+              <div class="filter-group">
+                <div class="segmented" role="group" aria-label="快捷时间范围" id="preset-group">
+                  <button type="button" class="seg-btn" data-preset="24h">近 24 小时</button>
+                  <button type="button" class="seg-btn active" data-preset="7d">近 7 天</button>
+                  <button type="button" class="seg-btn" data-preset="30d">近 30 天</button>
+                  <button type="button" class="seg-btn" data-preset="month">本月</button>
+                </div>
+                <div class="date-range-box" title="自定义日期范围">
+                  <input type="date" id="date-from" value="2026-12-07" aria-label="开始日期">
+                  <span>至</span>
+                  <input type="date" id="date-to" value="2026-12-13" aria-label="结束日期">
+                </div>
+                <span class="filter-divider"></span>
+                <div class="segmented" role="group" aria-label="统计粒度" id="granularity-group">
+                  <button type="button" class="seg-btn" data-granularity="hour">时</button>
+                  <button type="button" class="seg-btn active" data-granularity="day">日</button>
+                  <button type="button" class="seg-btn" data-granularity="week">周</button>
+                  <button type="button" class="seg-btn" data-granularity="month">月</button>
+                </div>
+              </div>
+
+              <div class="filter-group">
+                <select id="filter-service" class="control-select" aria-label="筛选模型服务">
+                  <option value="">全部模型服务</option>
+                </select>
+                <select id="filter-apikey" class="control-select" aria-label="筛选 API Key">
+                  <option value="">全部 API Key</option>
+                </select>
+                <select id="filter-member" class="control-select" aria-label="筛选成员">
+                  <option value="">全部成员</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Active Filter Pills (Only visible when narrowed down) -->
+            <div class="active-pills-row" id="active-pills-row" hidden>
+              <span>已应用筛选：</span>
+              <div id="active-pills-list" style="display:flex;gap:6px;flex-wrap:wrap;"></div>
+              <button type="button" class="btn link" id="reset-filters-btn" style="margin-left:auto;font-size:12px;">重置全部筛选</button>
+            </div>
+          </section>
+
+          <!-- Empty State View (when scene=empty or no data) -->
+          <section class="empty-card" id="empty-state" hidden>
+            <div class="empty-icon">
+              <svg class="svg-icon md" style="width:24px;height:24px" viewBox="0 0 24 24"><path d="M3 3v18h18M7 16v-5m5 5V7m5 9v-8"/></svg>
+            </div>
+            <h3>当前筛选范围内暂无用量记录</h3>
+            <p>所选时间段或模型服务、API Key 条件下未产生已归集调用数据。你可以放宽筛选条件，或前往 PlayGround 发起测试调用。</p>
+            <div style="display:flex;gap:10px;margin-top:6px;">
+              <button type="button" class="btn primary" id="empty-reset-btn">重置筛选条件</button>
+              <button type="button" class="btn" data-nav="playground">前往 PlayGround</button>
+            </div>
+          </section>
+
+          <!-- Main Data Views -->
+          <div id="dashboard-content" style="display:flex;flex-direction:column;gap:16px;">
+            <!-- 3. 4-Column KPI Strip -->
+            <section class="kpi-grid" aria-label="核心用量指标">
+              <!-- KPI 1: Total Tokens -->
+              <article class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">总 Token 消耗</span>
+                  <span class="kpi-icon-badge">
+                    <svg class="svg-icon" viewBox="0 0 24 24"><path d="M12 2 2 7l10 5 10-5-10-5ZM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <div class="kpi-value tabular" id="kpi-tokens" title="">--</div>
+                  <span class="delta-badge up" id="kpi-tokens-delta">+12.4%</span>
+                </div>
+                <div class="kpi-foot">
+                  <div class="split-bar" aria-label="输入输出 Token 比例">
+                    <div class="split-seg-1" id="bar-in" style="width:72%"></div>
+                    <div class="split-seg-2" id="bar-out" style="width:28%"></div>
+                  </div>
+                  <div class="kpi-meta-row tabular">
+                    <span class="legend-inline"><span class="swatch" style="background:var(--chart-series-1)"></span>输入 <strong id="kpi-in-val">--</strong></span>
+                    <span class="legend-inline"><span class="swatch" style="background:var(--chart-series-2)"></span>输出 <strong id="kpi-out-val">--</strong></span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- KPI 2: Estimated Cost -->
+              <article class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">预估费用</span>
+                  <span class="kpi-icon-badge">
+                    <svg class="svg-icon" viewBox="0 0 24 24"><path d="M6 3h12M6 8h12M6 13h12M9 3l3 10 3-10M12 13v8"/></svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <div class="kpi-value tabular" id="kpi-cost">--</div>
+                  <span class="delta-badge up" id="kpi-cost-delta">+8.1%</span>
+                </div>
+                <div class="kpi-foot">
+                  <div class="kpi-meta-row tabular">
+                    <span>均价 <strong id="kpi-unit-cost">--</strong> / 1M Token</span>
+                    <span id="kpi-unpriced-note" style="color:var(--verse-text-tertiary)">已定价覆盖 100%</span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- KPI 3: Successful Requests -->
+              <article class="kpi-card">
+                <div class="kpi-head">
+                  <span class="kpi-label">成功请求数</span>
+                  <span class="kpi-icon-badge">
+                    <svg class="svg-icon" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+                  </span>
+                </div>
+                <div class="kpi-value-row">
+                  <div class="kpi-value tabular" id="kpi-reqs">--</div>
+                  <span class="delta-badge down" id="kpi-reqs-delta">+5.6%</span>
+                </div>
+                <div class="kpi-foot">
+                  <div class="kpi-meta-row tabular">
+                    <span>单次均值 <strong id="kpi-avg-tok">--</strong> Tokens</span>
+                    <span>单次均费 <strong id="kpi-avg-cost">--</strong></span>
+                  </div>
+                </div>
+              </article>
+
+              <!-- KPI 4: Billing & Telemetry Quality (Surfaces exact/estimated/unknown + unpriced) -->
+              <article class="kpi-card clickable" id="kpi-quality-card" tabindex="0" role="button" title="点击查看计量与计费口径拆解">
+                <div class="kpi-head">
+                  <span class="kpi-label">计量与计费健康度</span>
+                  <span class="delta-badge ok" id="kpi-quality-status">健康</span>
+                </div>
+                <div class="kpi-value-row">
+                  <div class="kpi-value tabular" id="kpi-quality-rate">--</div>
+                  <span style="font-size:12px;color:var(--verse-link);font-weight:500;">查看拆解 ›</span>
+                </div>
+                <div class="kpi-foot">
+                  <div class="split-bar" aria-label="计量质量分布">
+                    <div class="split-seg-ok" id="qbar-exact" style="width:98%"></div>
+                    <div class="split-seg-est" id="qbar-est" style="width:1.5%"></div>
+                    <div class="split-seg-unk" id="qbar-unk" style="width:0.5%"></div>
+                  </div>
+                  <div class="kpi-meta-row tabular">
+                    <span>精确 <strong id="kpi-exact">--</strong></span>
+                    <span>预估 <strong id="kpi-est">--</strong></span>
+                    <span>未知 <strong id="kpi-unk">--</strong></span>
+                  </div>
+                </div>
+              </article>
+            </section>
+
+            <!-- 4. Contextual Tenant Cost Budget Strip (Integrates existing Verse Cost Budget) -->
+            <section class="budget-strip" id="budget-strip" aria-label="租户周期成本预算进度">
+              <div class="budget-title">
+                <svg class="svg-icon" style="color:var(--verse-link)" id="budget-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+                <span id="budget-heading">租户预算进度</span>
+              </div>
+              <div class="budget-items" id="budget-items"></div>
+              <button type="button" class="btn sm" id="budget-action-btn">预算设置</button>
+            </section>
+
+            <!-- 5. Main Asymmetric Bento Analytics Row (8:4) -->
+            <section class="analytics-grid">
+              <!-- Left (8 cols): Unified Multi-Metric Trend Workbench -->
+              <article class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <h2 class="card-title">用量趋势</h2>
+                    <span class="card-subtitle" id="trend-subtitle">按日聚合 · 输入与输出 Token 消耗变化</span>
+                  </div>
+                  <div class="card-controls">
+                    <label class="toggle-label" title="叠加展示上一周期虚线用于异常对比">
+                      <input type="checkbox" class="toggle-input" id="compare-toggle">
+                      对比上周期
+                    </label>
+                    <div class="segmented" role="group" aria-label="趋势指标切换" id="trend-metric-group">
+                      <button type="button" class="seg-btn active" data-metric="tokens">Token</button>
+                      <button type="button" class="seg-btn" data-metric="cost">预估费用</button>
+                      <button type="button" class="seg-btn" data-metric="requests">请求数</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="chart-legend-bar">
+                    <div class="legend-items" id="trend-legend"></div>
+                    <div class="segmented" id="chart-style-group" aria-label="图表形态">
+                      <button type="button" class="seg-btn active" data-style="area" style="height:26px;font-size:12px;padding:0 9px;">面积图</button>
+                      <button type="button" class="seg-btn" data-style="bar" style="height:26px;font-size:12px;padding:0 9px;">柱状图</button>
+                    </div>
+                  </div>
+
+                  <div class="chart-stage" id="trend-chart-stage">
+                    <svg id="trend-svg" aria-label="用量趋势图表"></svg>
+                    <div class="chart-tooltip" id="trend-tooltip" hidden></div>
+                  </div>
+
+                  <div class="trend-summary-foot tabular" id="trend-foot">
+                    <div class="mini-stat"><span>周期峰值</span><strong id="foot-peak">--</strong></div>
+                    <div class="mini-stat"><span>桶均值</span><strong id="foot-avg">--</strong></div>
+                    <div class="mini-stat"><span>输入 / 输出占比</span><strong id="foot-ratio">--</strong></div>
+                  </div>
+                </div>
+              </article>
+
+              <!-- Right (4 cols): Structure Share Donut + Quick Drill-down -->
+              <article class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <h2 class="card-title" id="donut-title">消耗结构分布</h2>
+                    <span class="card-subtitle" id="donut-subtitle">按模型 · 总 Token 占比</span>
+                  </div>
+                </div>
+                <div class="card-body">
+                  <div class="donut-layout">
+                    <div class="donut-wrap">
+                      <svg viewBox="0 0 180 180" id="donut-svg" aria-label="消耗占比环形图"></svg>
+                      <div class="donut-center">
+                        <span id="donut-center-label">总 Token</span>
+                        <strong class="tabular" id="donut-center-val">--</strong>
+                        <small class="tabular" id="donut-center-pct">100%</small>
+                      </div>
+                    </div>
+                    <div class="donut-list" id="donut-list"></div>
+                    <div class="donut-hint">点击任意一项可快速筛选整个看板</div>
+                  </div>
+                </div>
+              </article>
+            </section>
+
+            <!-- 6. Merged Dimension Ranking & Detail Table Workbench -->
+            <section class="card" aria-label="维度排行与明细">
+              <div class="card-header">
+                <div class="card-controls">
+                  <div class="segmented" role="group" aria-label="排行维度" id="dimension-group">
+                    <button type="button" class="seg-btn active" data-dim="model">按模型</button>
+                    <button type="button" class="seg-btn" data-dim="api_key">按 API Key</button>
+                    <button type="button" class="seg-btn" data-dim="member" id="dim-member-btn">按成员</button>
+                  </div>
+                </div>
+                <div class="card-controls">
+                  <div class="search-wrap">
+                    <svg class="svg-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.35-4.35"/></svg>
+                    <input type="search" id="table-search" class="search-input" placeholder="搜索当前排行项..." aria-label="搜索排行项">
+                  </div>
+                  <select id="order-by-select" class="control-select" style="min-width:128px;" aria-label="排序指标">
+                    <option value="totalTokens">按总 Token</option>
+                    <option value="estimatedCostFen">按预估费用</option>
+                    <option value="requestCount">按请求数</option>
+                  </select>
+                  <select id="limit-select" class="control-select" style="min-width:96px;" aria-label="显示数量">
+                    <option value="5">前 5 项</option>
+                    <option value="10" selected>前 10 项</option>
+                    <option value="20">前 20 项</option>
+                    <option value="50">前 50 项</option>
+                  </select>
+                  <div class="segmented" role="group" aria-label="排行视图切换" id="rank-view-group">
+                    <button type="button" class="seg-btn active" data-view="table" title="明细表（含内嵌占比条）" style="padding:0 9px;">明细表</button>
+                    <button type="button" class="seg-btn" data-view="bar" title="横向排行图" style="padding:0 9px;">排行图</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Table View -->
+              <div class="table-wrap" id="rank-table-view">
+                <table class="usage-table">
+                  <thead>
+                    <tr>
+                      <th style="width:58px;">排名</th>
+                      <th id="th-entity-name">模型服务</th>
+                      <th class="num">总 Token（入 / 出）</th>
+                      <th class="num">成功请求</th>
+                      <th class="num">预估费用</th>
+                      <th>计量质量（精确 / 预估 / 未知）</th>
+                      <th style="width:170px;">占比</th>
+                      <th class="num" style="width:142px;">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rank-tbody"></tbody>
+                </table>
+              </div>
+
+              <!-- Alternative Horizontal Bar Chart View -->
+              <div class="card-body" id="rank-bar-view" hidden>
+                <div class="hbar-list" id="hbar-list"></div>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- 520px Detail Drawer (Item Breakdown or Billing Quality Breakdown) -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden>
+    <div class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-head">
+        <div>
+          <h3 id="drawer-title">详情</h3>
+          <p id="drawer-subtitle"></p>
+        </div>
+        <button type="button" class="icon-btn" id="drawer-close-btn" aria-label="关闭抽屉">
+          <svg class="svg-icon md" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="drawer-body" id="drawer-body"></div>
+      <div class="drawer-foot" id="drawer-foot"></div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div class="toast" id="toast" hidden role="status" aria-live="polite">
+    <span class="dot"></span>
+    <span id="toast-msg"></span>
+  </div>
+
+  <script>
+    'use strict';
+
+    /* ==================== Realistic Seed Dataset ==================== */
+    const TENANTS = {
+      beichen: { id: 'beichen', name: '北辰实验室', mark: '北', role: '管理员', canReadAll: true },
+      personal: { id: 'personal', name: '星海研发组', mark: '星', role: '成员', canReadAll: false }
+    };
+
+    const SERVICES = [
+      { id: 'svc-claude', label: 'claude-3-7-sonnet', provider: 'Anthropic', code: 'AN', inRatio: 0.71, costPer1M: 28.5, weight: 0.34, unpricedRate: 0.000 },
+      { id: 'svc-gpt4o', label: 'gpt-4o-2024-11-20', provider: 'OpenAI', code: 'OA', inRatio: 0.68, costPer1M: 24.0, weight: 0.25, unpricedRate: 0.000 },
+      { id: 'svc-deepseek', label: 'deepseek-r1', provider: 'DeepSeek', code: 'DS', inRatio: 0.56, costPer1M: 9.8, weight: 0.19, unpricedRate: 0.001 },
+      { id: 'svc-gemini', label: 'gemini-2.5-pro', provider: 'Google', code: 'GG', inRatio: 0.77, costPer1M: 16.5, weight: 0.11, unpricedRate: 0.000 },
+      { id: 'svc-qwen', label: 'qwen-max-latest', provider: 'Alibaba', code: 'QW', inRatio: 0.75, costPer1M: 12.2, weight: 0.07, unpricedRate: 0.004 },
+      { id: 'svc-custom', label: 'vllm-internal-72b', provider: 'Self-Hosted', code: 'VL', inRatio: 0.80, costPer1M: 0.0, weight: 0.04, unpricedRate: 0.35 }
+    ];
+
+    const API_KEYS = [
+      { id: 'key-prod', label: 'prod-copilot-gateway', prefix: 'sk-vrs-8a2f…', owner: 'Yonagi', weight: 0.38 },
+      { id: 'key-agent', label: 'agent-workflow-runner', prefix: 'sk-vrs-3c91…', owner: 'Lin', weight: 0.27 },
+      { id: 'key-rag', label: 'knowledge-rag-indexer', prefix: 'sk-vrs-9e14…', owner: 'Mia', weight: 0.16 },
+      { id: 'key-ci', label: 'ci-pr-review-bot', prefix: 'sk-vrs-5b70…', owner: 'Chen', weight: 0.11 },
+      { id: 'key-dev', label: 'local-playground-dev', prefix: 'sk-vrs-1d44…', owner: 'Nora', weight: 0.08 }
+    ];
+
+    const MEMBERS = [
+      { id: 'mem-yonagi', label: 'Yonagi', role: '超级管理员', weight: 0.35 },
+      { id: 'mem-lin', label: 'Lin', role: '管理员', weight: 0.24 },
+      { id: 'mem-mia', label: 'Mia', role: '成员', weight: 0.18 },
+      { id: 'mem-chen', label: 'Chen', role: '成员', weight: 0.14 },
+      { id: 'mem-nora', label: 'Nora', role: '成员', weight: 0.09 }
+    ];
+
+    const DONUT_COLORS = [
+      'var(--chart-series-1)',
+      'var(--chart-series-2)',
+      'var(--chart-series-3)',
+      'var(--chart-series-4)',
+      'var(--chart-series-5)',
+      'var(--chart-series-6)'
+    ];
+
+    /* ==================== Reactive Prototype State ==================== */
+    const state = {
+      theme: 'light',
+      tenantId: 'beichen',
+      scene: 'normal', // normal | warning | empty
+      preset: '7d', // 24h | 7d | 30d | month | custom
+      from: '2026-12-07',
+      to: '2026-12-13',
+      granularity: 'day', // hour | day | week | month
+      serviceId: '',
+      apiKeyId: '',
+      memberId: '',
+      trendMetric: 'tokens', // tokens | cost | requests
+      chartStyle: 'area', // area | bar
+      comparePrev: false,
+      dimension: 'model', // model | api_key | member
+      orderBy: 'totalTokens', // totalTokens | estimatedCostFen | requestCount
+      limit: 10,
+      rankView: 'table', // table | bar
+      tableSearch: '',
+      hoveredDonutId: null
+    };
+
+    /* ==================== Formatters ==================== */
+    const fmtInt = n => Math.round(n).toLocaleString('zh-CN');
+    const fmtCompact = n => {
+      if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
+      if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+      if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+      return String(Math.round(n));
+    };
+    const fmtYuan = fen => '¥ ' + (fen / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtPct = r => (r * 100).toFixed(1) + '%';
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+    /* Deterministic pseudo-random helper so switching filters feels stable and realistic */
+    function hashNoise(seed) {
+      let x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+      return x - Math.floor(x);
+    }
+
+    /* ==================== Data Synthesis Engine ==================== */
+    function computeDataset() {
+      const tenant = TENANTS[state.tenantId];
+      const memberFactor = tenant.canReadAll ? 1.0 : 0.34;
+      const presetScale = { '24h': 0.16, '7d': 1.0, '30d': 4.1, 'month': 1.85, 'custom': 1.3 }[state.preset] || 1.0;
+
+      // Filter multipliers
+      let scale = memberFactor * presetScale;
+      if (state.serviceId) {
+        const s = SERVICES.find(x => x.id === state.serviceId);
+        if (s) scale *= s.weight;
+      }
+      if (state.apiKeyId) {
+        const k = API_KEYS.find(x => x.id === state.apiKeyId);
+        if (k) scale *= k.weight;
+      }
+      if (state.memberId && tenant.canReadAll) {
+        const m = MEMBERS.find(x => x.id === state.memberId);
+        if (m) scale *= m.weight;
+      }
+
+      const warnMode = state.scene === 'warning';
+      const baseTokens = 148_620_000 * scale * (warnMode ? 1.42 : 1.0);
+      const selectedSvc = SERVICES.find(x => x.id === state.serviceId);
+      const inRatio = selectedSvc ? selectedSvc.inRatio : 0.70;
+      const costRate = selectedSvc ? selectedSvc.costPer1M : 19.15;
+
+      // Build time buckets based on granularity & preset
+      const buckets = buildBuckets();
+      const seedOffset = (state.serviceId.length * 7) + (state.apiKeyId.length * 13) + (state.memberId.length * 19) + (warnMode ? 31 : 0);
+
+      let sumIn = 0, sumOut = 0, sumReqs = 0, sumCostFen = 0;
+      const points = buckets.map((label, idx) => {
+        const wave = 0.72 + 0.48 * Math.sin((idx + 1.2) * 0.85) + 0.24 * hashNoise(idx + 1 + seedOffset);
+        const spike = (warnMode && idx === buckets.length - 2) ? 1.65 : 1.0;
+        const share = (wave * spike);
+        return { label, rawShare: share };
+      });
+      const totalShare = points.reduce((a, b) => a + b.rawShare, 0) || 1;
+
+      const series = points.map((p, idx) => {
+        const tok = Math.round(baseTokens * (p.rawShare / totalShare));
+        const inTok = Math.round(tok * (inRatio + (hashNoise(idx + 40) - 0.5) * 0.06));
+        const outTok = Math.max(0, tok - inTok);
+        const reqs = Math.max(1, Math.round(tok / (1650 + hashNoise(idx + 90) * 350)));
+        const costFen = Math.round((tok / 1_000_000) * costRate * 100 * (0.94 + hashNoise(idx + 17) * 0.12));
+        const prevFactor = 0.84 + hashNoise(idx + 200) * 0.18;
+        sumIn += inTok; sumOut += outTok; sumReqs += reqs; sumCostFen += costFen;
+        return {
+          bucket: p.label,
+          inputTokens: inTok,
+          outputTokens: outTok,
+          totalTokens: tok,
+          requestCount: reqs,
+          estimatedCostFen: costFen,
+          prevTokens: Math.round(tok * prevFactor),
+          prevCostFen: Math.round(costFen * prevFactor),
+          prevRequests: Math.round(reqs * prevFactor)
+        };
+      });
+
+      const totalTokens = sumIn + sumOut;
+      const unpricedRatio = warnMode ? 0.046 : (selectedSvc ? selectedSvc.unpricedRate : 0.002);
+      const unknownRatio = warnMode ? 0.014 : 0.0005;
+      const estRatio = warnMode ? 0.032 : 0.0075;
+
+      const unknownUsageCount = Math.round(sumReqs * unknownRatio);
+      const estimatedUsageCount = Math.round(sumReqs * estRatio);
+      const exactUsageCount = Math.max(0, sumReqs - unknownUsageCount - estimatedUsageCount);
+
+      const unpricedCount = Math.round(sumReqs * unpricedRatio);
+      const uncalculableCount = Math.round(unknownUsageCount * 0.6);
+      const notChargeableCount = Math.round(sumReqs * 0.004);
+      const calculatedCount = Math.max(0, sumReqs - unpricedCount - uncalculableCount - notChargeableCount);
+
+      const total = {
+        inputTokens: sumIn,
+        outputTokens: sumOut,
+        totalTokens,
+        requestCount: sumReqs,
+        estimatedCostFen: sumCostFen,
+        exactUsageCount,
+        estimatedUsageCount,
+        unknownUsageCount,
+        calculatedCount,
+        unpricedCount,
+        uncalculableCount,
+        notChargeableCount
+      };
+
+      // Build Breakdown items for active dimension
+      const dim = (!tenant.canReadAll && state.dimension === 'member') ? 'model' : state.dimension;
+      let sourceList = dim === 'model' ? SERVICES : (dim === 'api_key' ? API_KEYS : MEMBERS);
+      if (dim === 'model' && state.serviceId) sourceList = sourceList.filter(s => s.id === state.serviceId);
+      if (dim === 'api_key' && state.apiKeyId) sourceList = sourceList.filter(k => k.id === state.apiKeyId);
+      if (dim === 'member' && state.memberId) sourceList = sourceList.filter(m => m.id === state.memberId);
+
+      const weightSum = sourceList.reduce((a, b) => a + b.weight, 0) || 1;
+      const breakdownAll = sourceList.map((item, idx) => {
+        const w = item.weight / weightSum;
+        const tok = Math.round(totalTokens * w);
+        const iRatio = item.inRatio ?? (0.64 + hashNoise(idx + 55) * 0.16);
+        const iTok = Math.round(tok * iRatio);
+        const oTok = Math.max(0, tok - iTok);
+        const req = Math.max(1, Math.round(sumReqs * w * (0.9 + hashNoise(idx + 88) * 0.2)));
+        const itemCostRate = item.costPer1M !== undefined ? item.costPer1M : (14 + hashNoise(idx + 33) * 14);
+        const costFen = Math.round((tok / 1_000_000) * itemCostRate * 100);
+        const itemUnpRate = warnMode && idx === 2 ? 0.14 : (item.unpricedRate ?? 0.002);
+        const itemUnk = Math.round(req * (warnMode && idx === 2 ? 0.04 : 0.001));
+        const itemEst = Math.round(req * (warnMode && idx === 2 ? 0.07 : 0.008));
+        const itemExact = Math.max(0, req - itemUnk - itemEst);
+        const itemUnp = Math.round(req * itemUnpRate);
+        const itemUncalc = Math.round(itemUnk * 0.5);
+        const itemNotChg = Math.round(req * 0.003);
+        const itemCalc = Math.max(0, req - itemUnp - itemUncalc - itemNotChg);
+
+        return {
+          id: item.id,
+          label: item.label,
+          sub: dim === 'model' ? item.provider : (dim === 'api_key' ? `${item.prefix} · ${item.owner}` : item.role),
+          badge: dim === 'model' ? item.code : item.label.slice(0, 2).toUpperCase(),
+          metrics: {
+            inputTokens: iTok,
+            outputTokens: oTok,
+            totalTokens: tok,
+            requestCount: req,
+            estimatedCostFen: costFen,
+            exactUsageCount: itemExact,
+            estimatedUsageCount: itemEst,
+            unknownUsageCount: itemUnk,
+            calculatedCount: itemCalc,
+            unpricedCount: itemUnp,
+            uncalculableCount: itemUncalc,
+            notChargeableCount: itemNotChg
+          },
+          spark: Array.from({ length: 7 }, (_, d) => Math.round(tok / 7 * (0.7 + hashNoise(idx * 10 + d) * 0.6)))
+        };
+      });
+
+      // Re-normalize ratio by active orderBy
+      const metricSum = breakdownAll.reduce((acc, it) => acc + it.metrics[state.orderBy], 0) || 1;
+      breakdownAll.forEach(it => { it.ratio = it.metrics[state.orderBy] / metricSum; });
+      breakdownAll.sort((a, b) => b.metrics[state.orderBy] - a.metrics[state.orderBy]);
+
+      return { total, series, breakdownAll, dim };
+    }
+
+    function buildBuckets() {
+      if (state.granularity === 'hour') {
+        return Array.from({ length: 12 }, (_, i) => `${String((i * 2) % 24).padStart(2, '0')}:00`);
+      }
+      if (state.granularity === 'week') {
+        return ['11-02 周', '11-09 周', '11-16 周', '11-23 周', '11-30 周', '12-07 周'];
+      }
+      if (state.granularity === 'month') {
+        return ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12'];
+      }
+      if (state.preset === '30d') {
+        return Array.from({ length: 15 }, (_, i) => {
+          const day = 14 + i * 2;
+          return day <= 30 ? `11-${String(day).padStart(2, '0')}` : `12-${String(day - 30).padStart(2, '0')}`;
+        });
+      }
+      if (state.preset === 'month') {
+        return Array.from({ length: 13 }, (_, i) => `12-${String(i + 1).padStart(2, '0')}`);
+      }
+      return ['12-07', '12-08', '12-09', '12-10', '12-11', '12-12', '12-13'];
+    }
+
+    /* ==================== Rendering Functions ==================== */
+    let currentData = null;
+
+    function populateFilterOptions() {
+      const svcSel = document.getElementById('filter-service');
+      const keySel = document.getElementById('filter-apikey');
+      const memSel = document.getElementById('filter-member');
+
+      svcSel.innerHTML = '<option value="">全部模型服务</option>' +
+        SERVICES.map(s => `<option value="${s.id}">${esc(s.label)}</option>`).join('');
+      keySel.innerHTML = '<option value="">全部 API Key</option>' +
+        API_KEYS.map(k => `<option value="${k.id}">${esc(k.label)}</option>`).join('');
+      memSel.innerHTML = '<option value="">全部成员</option>' +
+        MEMBERS.map(m => `<option value="${m.id}">${esc(m.label)}</option>`).join('');
+    }
+
+    function renderAll() {
+      const tenant = TENANTS[state.tenantId];
+      // Tenant header & role-scoped controls
+      document.getElementById('tenant-mark').textContent = tenant.mark;
+      document.getElementById('tenant-name').textContent = tenant.name;
+      document.getElementById('tenant-role').textContent = tenant.role;
+
+      document.getElementById('scope-desc').textContent = tenant.canReadAll
+        ? `当前查看租户「${tenant.name}」全员 API 调用的 Token 消耗、预估费用与维度排行`
+        : `当前仅查看你在「${tenant.name}」下个人产生的 API 调用用量与预估费用`;
+
+      const memFilter = document.getElementById('filter-member');
+      const dimMemBtn = document.getElementById('dim-member-btn');
+      memFilter.hidden = !tenant.canReadAll;
+      dimMemBtn.hidden = !tenant.canReadAll;
+      if (!tenant.canReadAll) {
+        state.memberId = '';
+        if (state.dimension === 'member') state.dimension = 'model';
+      }
+
+      // Sync filter UI values
+      document.getElementById('filter-service').value = state.serviceId;
+      document.getElementById('filter-apikey').value = state.apiKeyId;
+      document.getElementById('filter-member').value = state.memberId;
+      document.getElementById('filter-service').classList.toggle('active-val', Boolean(state.serviceId));
+      document.getElementById('filter-apikey').classList.toggle('active-val', Boolean(state.apiKeyId));
+      document.getElementById('filter-member').classList.toggle('active-val', Boolean(state.memberId));
+      document.getElementById('date-from').value = state.from;
+      document.getElementById('date-to').value = state.to;
+      document.getElementById('order-by-select').value = state.orderBy;
+      document.getElementById('limit-select').value = String(state.limit);
+
+      document.querySelectorAll('#preset-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.preset === state.preset));
+      document.querySelectorAll('#granularity-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.granularity === state.granularity));
+      document.querySelectorAll('#trend-metric-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.metric === state.trendMetric));
+      document.querySelectorAll('#chart-style-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.style === state.chartStyle));
+      document.querySelectorAll('#dimension-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.dim === state.dimension));
+      document.querySelectorAll('#rank-view-group .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.view === state.rankView));
+
+      renderActivePills();
+
+      // Empty state toggle
+      const isEmpty = state.scene === 'empty';
+      document.getElementById('empty-state').hidden = !isEmpty;
+      document.getElementById('dashboard-content').hidden = isEmpty;
+      if (isEmpty) return;
+
+      currentData = computeDataset();
+      renderKPIs(currentData.total);
+      renderBudgetStrip();
+      renderTrendChart(currentData.series, currentData.total);
+      renderDonut(currentData.breakdownAll, currentData.dim);
+      renderBreakdown(currentData.breakdownAll, currentData.dim);
+    }
+
+    function renderActivePills() {
+      const pills = [];
+      if (state.serviceId) {
+        const s = SERVICES.find(x => x.id === state.serviceId);
+        if (s) pills.push({ key: 'serviceId', text: `模型：${s.label}` });
+      }
+      if (state.apiKeyId) {
+        const k = API_KEYS.find(x => x.id === state.apiKeyId);
+        if (k) pills.push({ key: 'apiKeyId', text: `API Key：${k.label}` });
+      }
+      if (state.memberId) {
+        const m = MEMBERS.find(x => x.id === state.memberId);
+        if (m) pills.push({ key: 'memberId', text: `成员：${m.label}` });
+      }
+      if (state.preset === 'custom') {
+        pills.push({ key: 'date', text: `日期：${state.from} 至 ${state.to}` });
+      }
+
+      const row = document.getElementById('active-pills-row');
+      const list = document.getElementById('active-pills-list');
+      row.hidden = pills.length === 0;
+      list.innerHTML = pills.map(p => `
+        <span class="filter-pill">
+          <span>${esc(p.text)}</span>
+          <button type="button" data-clear-filter="${p.key}" aria-label="移除 ${esc(p.text)}">×</button>
+        </span>
+      `).join('');
+    }
+
+    function renderKPIs(total) {
+      const warnMode = state.scene === 'warning';
+      // Card 1: Tokens
+      const kpiTokens = document.getElementById('kpi-tokens');
+      kpiTokens.textContent = fmtCompact(total.totalTokens);
+      kpiTokens.title = `精确总计：${fmtInt(total.totalTokens)} Tokens`;
+      const inPct = total.totalTokens ? (total.inputTokens / total.totalTokens) * 100 : 50;
+      document.getElementById('bar-in').style.width = `${inPct.toFixed(1)}%`;
+      document.getElementById('bar-out').style.width = `${(100 - inPct).toFixed(1)}%`;
+      document.getElementById('kpi-in-val').textContent = `${fmtCompact(total.inputTokens)} (${inPct.toFixed(0)}%)`;
+      document.getElementById('kpi-out-val').textContent = `${fmtCompact(total.outputTokens)} (${(100 - inPct).toFixed(0)}%)`;
+      document.getElementById('kpi-tokens-delta').textContent = warnMode ? '+38.6%' : '+12.4%';
+      document.getElementById('kpi-tokens-delta').className = 'delta-badge ' + (warnMode ? 'warn' : 'up');
+
+      // Card 2: Cost
+      document.getElementById('kpi-cost').textContent = fmtYuan(total.estimatedCostFen);
+      const unitYuan = total.totalTokens ? ((total.estimatedCostFen / 100) / (total.totalTokens / 1e6)) : 0;
+      document.getElementById('kpi-unit-cost').textContent = '¥ ' + unitYuan.toFixed(2);
+      document.getElementById('kpi-cost-delta').textContent = warnMode ? '+41.2%' : '+8.1%';
+      document.getElementById('kpi-cost-delta').className = 'delta-badge ' + (warnMode ? 'warn' : 'up');
+      const unpNote = document.getElementById('kpi-unpriced-note');
+      if (total.unpricedCount > 0) {
+        unpNote.innerHTML = `<span style="color:var(--verse-warning);font-weight:500;">含 ${fmtInt(total.unpricedCount)} 笔未定价</span>`;
+      } else {
+        unpNote.innerHTML = `<span style="color:var(--verse-success);">100% 已定价覆盖</span>`;
+      }
+
+      // Card 3: Requests
+      document.getElementById('kpi-reqs').textContent = fmtInt(total.requestCount);
+      document.getElementById('kpi-avg-tok').textContent = fmtInt(total.requestCount ? total.totalTokens / total.requestCount : 0);
+      document.getElementById('kpi-avg-cost').textContent = '¥' + (total.requestCount ? (total.estimatedCostFen / 100 / total.requestCount).toFixed(3) : '0.000');
+
+      // Card 4: Quality
+      const exactRate = total.requestCount ? (total.exactUsageCount / total.requestCount) : 1;
+      const estRate = total.requestCount ? (total.estimatedUsageCount / total.requestCount) : 0;
+      const unkRate = Math.max(0, 1 - exactRate - estRate);
+      document.getElementById('kpi-quality-rate').textContent = (exactRate * 100).toFixed(1) + '%';
+      document.getElementById('qbar-exact').style.width = `${(exactRate * 100).toFixed(1)}%`;
+      document.getElementById('qbar-est').style.width = `${(estRate * 100).toFixed(1)}%`;
+      document.getElementById('qbar-unk').style.width = `${(unkRate * 100).toFixed(1)}%`;
+      document.getElementById('kpi-exact').textContent = fmtCompact(total.exactUsageCount);
+      document.getElementById('kpi-est').textContent = fmtInt(total.estimatedUsageCount);
+      document.getElementById('kpi-unk').textContent = fmtInt(total.unknownUsageCount);
+
+      const qBadge = document.getElementById('kpi-quality-status');
+      const delayChip = document.getElementById('delay-chip');
+      if (warnMode || exactRate < 0.96 || total.unpricedCount > 200) {
+        qBadge.textContent = '需关注';
+        qBadge.className = 'delta-badge warn';
+        delayChip.classList.add('warn');
+      } else {
+        qBadge.textContent = '健康';
+        qBadge.className = 'delta-badge ok';
+        delayChip.classList.remove('warn');
+      }
+    }
+
+    function renderBudgetStrip() {
+      const strip = document.getElementById('budget-strip');
+      const itemsEl = document.getElementById('budget-items');
+      const heading = document.getElementById('budget-heading');
+      const btn = document.getElementById('budget-action-btn');
+      const warn = state.scene === 'warning';
+
+      strip.classList.toggle('warning', warn);
+      heading.textContent = warn ? '预算预警 · 周额度已达 88.4%' : '租户预算进度';
+      btn.textContent = warn ? '处理对账与限额' : '预算设置';
+
+      const periods = warn
+        ? [
+            { name: '日预算', used: 268.40, limit: 300, pct: 89.5, level: 'warn' },
+            { name: '周预算', used: 1326.00, limit: 1500, pct: 88.4, level: 'warn' },
+            { name: '月预算', used: 4218.50, limit: 5000, pct: 84.4, level: 'warn' }
+          ]
+        : [
+            { name: '日预算', used: 128.40, limit: 300, pct: 42.8, level: 'ok' },
+            { name: '周预算', used: 964.20, limit: 1500, pct: 64.3, level: 'ok' },
+            { name: '月预算', used: 2846.50, limit: 5000, pct: 56.9, level: 'ok' }
+          ];
+
+      itemsEl.innerHTML = periods.map(p => `
+        <div class="budget-item">
+          <div class="budget-item-top tabular">
+            <span>${p.name}</span>
+            <strong>¥ ${p.used.toLocaleString('zh-CN', { minimumFractionDigits: 2 })} <span style="font-weight:400;color:var(--verse-text-tertiary)">/ ¥${p.limit.toLocaleString()} (${p.pct}%)</span></strong>
+          </div>
+          <div class="budget-track">
+            <div class="budget-fill ${p.level === 'warn' ? 'warn' : ''}" style="width:${Math.min(100, p.pct)}%"></div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderTrendChart(series, total) {
+      const svg = document.getElementById('trend-svg');
+      const legend = document.getElementById('trend-legend');
+      const subtitle = document.getElementById('trend-subtitle');
+      const granLabel = { hour: '按小时', day: '按日', week: '按周', month: '按月' }[state.granularity];
+
+      const metricConf = {
+        tokens: {
+          sub: `${granLabel}聚合 · 输入与输出 Token 消耗趋势`,
+          legend: [
+            { label: '输入 Token', color: 'var(--chart-series-1)' },
+            { label: '输出 Token', color: 'var(--chart-series-2)' }
+          ],
+          getY1: p => p.inputTokens,
+          getY2: p => p.outputTokens,
+          getPrev: p => p.prevTokens,
+          fmtAxis: v => fmtCompact(v),
+          fmtVal: v => fmtCompact(v) + ' Tokens'
+        },
+        cost: {
+          sub: `${granLabel}聚合 · 预估费用（元）变化趋势`,
+          legend: [{ label: '预估费用 (¥)', color: 'var(--chart-series-1)' }],
+          getY1: p => p.estimatedCostFen / 100,
+          getY2: null,
+          getPrev: p => p.prevCostFen / 100,
+          fmtAxis: v => '¥' + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v.toFixed(0)),
+          fmtVal: v => '¥ ' + v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+        },
+        requests: {
+          sub: `${granLabel}聚合 · API 成功调用请求数趋势`,
+          legend: [{ label: '成功请求数', color: 'var(--chart-series-1)' }],
+          getY1: p => p.requestCount,
+          getY2: null,
+          getPrev: p => p.prevRequests,
+          fmtAxis: v => fmtCompact(v),
+          fmtVal: v => fmtInt(v) + ' 次'
+        }
+      }[state.trendMetric];
+
+      subtitle.textContent = metricConf.sub;
+      legend.innerHTML = metricConf.legend.map(l =>
+        `<span class="legend-item"><span class="swatch" style="background:${l.color}"></span>${l.label}</span>`
+      ).join('') + (state.comparePrev ? `<span class="legend-item"><span class="legend-dash"></span>上一周期</span>` : '');
+
+      const W = 760, H = 286;
+      const pad = { top: 18, right: 16, bottom: 32, left: 56 };
+      const plotW = W - pad.left - pad.right;
+      const plotH = H - pad.top - pad.bottom;
+
+      const vals1 = series.map(metricConf.getY1);
+      const vals2 = metricConf.getY2 ? series.map(metricConf.getY2) : null;
+      const prevVals = series.map(metricConf.getPrev);
+
+      let maxVal = 0;
+      series.forEach((_, i) => {
+        const cur = vals2 ? (vals1[i] + vals2[i]) : vals1[i];
+        maxVal = Math.max(maxVal, cur, state.comparePrev ? prevVals[i] : 0);
+      });
+      maxVal = maxVal > 0 ? maxVal * 1.15 : 10;
+
+      const xPos = i => series.length === 1
+        ? pad.left + plotW / 2
+        : pad.left + (state.chartStyle === 'bar'
+          ? (i + 0.5) * (plotW / series.length)
+          : (i / (series.length - 1)) * plotW);
+      const yPos = v => pad.top + plotH - (v / maxVal) * plotH;
+
+      // Grid lines (4 ticks)
+      let gridHtml = '';
+      for (let t = 0; t <= 4; t++) {
+        const val = (maxVal / 4) * t;
+        const y = yPos(val);
+        gridHtml += `<line x1="${pad.left}" y1="${y}" x2="${W - pad.right}" y2="${y}" stroke="var(--chart-grid)" stroke-width="1"/>`;
+        gridHtml += `<text x="${pad.left - 10}" y="${y + 4}" text-anchor="end" fill="var(--chart-text)" font-size="11" class="tabular">${metricConf.fmtAxis(val)}</text>`;
+      }
+
+      // X axis labels
+      let xHtml = '';
+      const step = series.length > 10 ? 2 : 1;
+      series.forEach((p, i) => {
+        if (i % step === 0 || i === series.length - 1) {
+          xHtml += `<text x="${xPos(i)}" y="${H - 8}" text-anchor="middle" fill="var(--chart-text)" font-size="11" class="tabular">${esc(p.bucket)}</text>`;
+        }
+      });
+
+      let seriesHtml = '';
+      if (state.chartStyle === 'area') {
+        const smoothPath = pts => {
+          if (pts.length < 2) return '';
+          let d = `M ${pts[0][0]} ${pts[0][1]}`;
+          for (let i = 0; i < pts.length - 1; i++) {
+            const [x0, y0] = pts[i];
+            const [x1, y1] = pts[i + 1];
+            const cx = (x0 + x1) / 2;
+            d += ` C ${cx} ${y0}, ${cx} ${y1}, ${x1} ${y1}`;
+          }
+          return d;
+        };
+
+        if (vals2) {
+          // Stacked area: input at bottom, output stacked on top
+          const topPts = series.map((_, i) => [xPos(i), yPos(vals1[i] + vals2[i])]);
+          const midPts = series.map((_, i) => [xPos(i), yPos(vals1[i])]);
+          const topLine = smoothPath(topPts);
+          const midLine = smoothPath(midPts);
+          const baseY = pad.top + plotH;
+
+          const areaTotal = `${topLine} L ${topPts[topPts.length - 1][0]} ${baseY} L ${topPts[0][0]} ${baseY} Z`;
+          const areaIn = `${midLine} L ${midPts[midPts.length - 1][0]} ${baseY} L ${midPts[0][0]} ${baseY} Z`;
+
+          seriesHtml += `<path d="${areaTotal}" fill="var(--chart-series-2-fill)"/>`;
+          seriesHtml += `<path d="${areaIn}" fill="var(--chart-series-1-fill)"/>`;
+          seriesHtml += `<path d="${topLine}" fill="none" stroke="var(--chart-series-2)" stroke-width="2"/>`;
+          seriesHtml += `<path d="${midLine}" fill="none" stroke="var(--chart-series-1)" stroke-width="2.2"/>`;
+        } else {
+          const pts = series.map((_, i) => [xPos(i), yPos(vals1[i])]);
+          const line = smoothPath(pts);
+          const baseY = pad.top + plotH;
+          const area = `${line} L ${pts[pts.length - 1][0]} ${baseY} L ${pts[0][0]} ${baseY} Z`;
+          seriesHtml += `<path d="${area}" fill="var(--chart-series-1-fill)"/>`;
+          seriesHtml += `<path d="${line}" fill="none" stroke="var(--chart-series-1)" stroke-width="2.2"/>`;
+        }
+
+        if (state.comparePrev) {
+          const prevPts = series.map((_, i) => [xPos(i), yPos(prevVals[i])]);
+          seriesHtml += `<path d="${smoothPath(prevPts)}" fill="none" stroke="var(--chart-compare)" stroke-width="1.6" stroke-dasharray="4 4"/>`;
+        }
+      } else {
+        // Bar chart mode
+        const barSlot = plotW / series.length;
+        const barW = Math.min(34, Math.max(10, barSlot * 0.56));
+        series.forEach((_, i) => {
+          const cx = xPos(i);
+          if (vals2) {
+            const h1 = (vals1[i] / maxVal) * plotH;
+            const h2 = (vals2[i] / maxVal) * plotH;
+            const y1 = pad.top + plotH - h1;
+            const y2 = y1 - h2;
+            seriesHtml += `<rect x="${cx - barW / 2}" y="${y1}" width="${barW}" height="${Math.max(1, h1)}" fill="var(--chart-series-1)" rx="2"/>`;
+            seriesHtml += `<rect x="${cx - barW / 2}" y="${y2}" width="${barW}" height="${Math.max(1, h2)}" fill="var(--chart-series-2)" rx="3"/>`;
+          } else {
+            const h1 = (vals1[i] / maxVal) * plotH;
+            const y1 = pad.top + plotH - h1;
+            seriesHtml += `<rect x="${cx - barW / 2}" y="${y1}" width="${barW}" height="${Math.max(1, h1)}" fill="var(--chart-series-1)" rx="4"/>`;
+          }
+        });
+        if (state.comparePrev) {
+          const pts = series.map((_, i) => `${xPos(i)},${yPos(prevVals[i])}`).join(' ');
+          seriesHtml += `<polyline points="${pts}" fill="none" stroke="var(--chart-compare)" stroke-width="1.8" stroke-dasharray="4 4"/>`;
+        }
+      }
+
+      // Interactive hover capture columns & crosshair
+      const colW = plotW / series.length;
+      const hoverZones = series.map((_, i) => {
+        const x = state.chartStyle === 'bar'
+          ? pad.left + i * colW
+          : (i === 0 ? pad.left : xPos(i) - (plotW / Math.max(1, series.length - 1)) / 2);
+        const w = state.chartStyle === 'bar' ? colW : (plotW / Math.max(1, series.length - 1));
+        return `<rect class="hover-col" data-idx="${i}" x="${Math.max(pad.left, x)}" y="${pad.top}" width="${w}" height="${plotH}" fill="transparent" style="cursor:crosshair"/>`;
+      }).join('');
+
+      svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+      svg.innerHTML = `
+        ${gridHtml}
+        <line x1="${pad.left}" y1="${pad.top + plotH}" x2="${W - pad.right}" y2="${pad.top + plotH}" stroke="var(--chart-axis)" stroke-width="1"/>
+        ${xHtml}
+        ${seriesHtml}
+        <line id="chart-crosshair" x1="0" y1="${pad.top}" x2="0" y2="${pad.top + plotH}" stroke="var(--verse-link)" stroke-width="1" stroke-dasharray="3 3" opacity="0"/>
+        <circle id="chart-dot-1" cx="0" cy="0" r="4.5" fill="var(--verse-surface)" stroke="var(--chart-series-1)" stroke-width="2.5" opacity="0"/>
+        <circle id="chart-dot-2" cx="0" cy="0" r="4.5" fill="var(--verse-surface)" stroke="var(--chart-series-2)" stroke-width="2.5" opacity="0"/>
+        ${hoverZones}
+      `;
+
+      // Bind interactive hover tooltips
+      const stage = document.getElementById('trend-chart-stage');
+      const tooltip = document.getElementById('trend-tooltip');
+      const crosshair = document.getElementById('chart-crosshair');
+      const dot1 = document.getElementById('chart-dot-1');
+      const dot2 = document.getElementById('chart-dot-2');
+
+      svg.querySelectorAll('.hover-col').forEach(el => {
+        el.addEventListener('mouseenter', () => {
+          const i = Number(el.dataset.idx);
+          const pt = series[i];
+          const cx = xPos(i);
+          const cy1 = yPos(vals1[i]);
+          const cy2 = vals2 ? yPos(vals1[i] + vals2[i]) : null;
+
+          crosshair.setAttribute('x1', cx);
+          crosshair.setAttribute('x2', cx);
+          crosshair.setAttribute('opacity', '0.85');
+          dot1.setAttribute('cx', cx);
+          dot1.setAttribute('cy', cy1);
+          dot1.setAttribute('opacity', '1');
+          if (cy2 !== null) {
+            dot2.setAttribute('cx', cx);
+            dot2.setAttribute('cy', cy2);
+            dot2.setAttribute('opacity', '1');
+          } else {
+            dot2.setAttribute('opacity', '0');
+          }
+
+          tooltip.innerHTML = `
+            <div class="tt-head"><span>${esc(pt.bucket)}</span><span style="color:var(--verse-text-tertiary);font-weight:400;">${granLabel}</span></div>
+            <div class="tt-row"><span class="legend-inline"><span class="swatch" style="background:var(--chart-series-1)"></span>输入 Token</span><strong>${fmtInt(pt.inputTokens)}</strong></div>
+            <div class="tt-row"><span class="legend-inline"><span class="swatch" style="background:var(--chart-series-2)"></span>输出 Token</span><strong>${fmtInt(pt.outputTokens)}</strong></div>
+            <div class="tt-row"><span>总 Token</span><strong>${fmtCompact(pt.totalTokens)}</strong></div>
+            <div class="tt-row"><span>预估费用</span><strong>${fmtYuan(pt.estimatedCostFen)}</strong></div>
+            <div class="tt-row"><span>成功请求</span><strong>${fmtInt(pt.requestCount)}</strong></div>
+          `;
+          tooltip.hidden = false;
+
+          const rect = stage.getBoundingClientRect();
+          const px = (cx / W) * rect.width;
+          const placeLeft = px > rect.width * 0.62;
+          tooltip.style.left = placeLeft ? `${Math.max(8, px - 220)}px` : `${Math.min(rect.width - 216, px + 14)}px`;
+          tooltip.style.top = '18px';
+        });
+      });
+
+      stage.onmouseleave = () => {
+        tooltip.hidden = true;
+        crosshair.setAttribute('opacity', '0');
+        dot1.setAttribute('opacity', '0');
+        dot2.setAttribute('opacity', '0');
+      };
+
+      // Update trend footer summary
+      const peakPt = series.reduce((best, p) => (metricConf.getY1(p) + (metricConf.getY2 ? metricConf.getY2(p) : 0)) > (metricConf.getY1(best) + (metricConf.getY2 ? metricConf.getY2(best) : 0)) ? p : best, series[0]);
+      const peakVal = metricConf.getY1(peakPt) + (metricConf.getY2 ? metricConf.getY2(peakPt) : 0);
+      const avgVal = series.reduce((acc, p) => acc + metricConf.getY1(p) + (metricConf.getY2 ? metricConf.getY2(p) : 0), 0) / series.length;
+      const inOutRatio = total.outputTokens ? (total.inputTokens / total.outputTokens).toFixed(1) : '—';
+
+      document.getElementById('foot-peak').textContent = `${peakPt.bucket} · ${metricConf.fmtVal(peakVal)}`;
+      document.getElementById('foot-avg').textContent = metricConf.fmtVal(avgVal);
+      document.getElementById('foot-ratio').textContent = `${inOutRatio} : 1`;
+    }
+
+    function renderDonut(items, dim) {
+      const dimLabel = { model: '按模型', api_key: '按 API Key', member: '按成员' }[dim];
+      const metricLabel = { totalTokens: '总 Token', estimatedCostFen: '预估费用', requestCount: '请求数' }[state.orderBy];
+      document.getElementById('donut-subtitle').textContent = `${dimLabel} · ${metricLabel}占比`;
+
+      const top5 = items.slice(0, 5);
+      const rest = items.slice(5);
+      const segments = top5.map((item, i) => ({
+        id: item.id,
+        label: item.label,
+        ratio: item.ratio,
+        value: item.metrics[state.orderBy],
+        color: DONUT_COLORS[i % DONUT_COLORS.length],
+        clickable: true
+      }));
+      if (rest.length) {
+        segments.push({
+          id: '__other__',
+          label: `其他 ${rest.length} 项`,
+          ratio: rest.reduce((a, b) => a + b.ratio, 0),
+          value: rest.reduce((a, b) => a + b.metrics[state.orderBy], 0),
+          color: DONUT_COLORS[5],
+          clickable: false
+        });
+      }
+
+      const r = 68, cx = 90, cy = 90, C = 2 * Math.PI * r;
+      let offset = 0;
+      const svg = document.getElementById('donut-svg');
+      svg.innerHTML = `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--verse-border)" stroke-width="20"/>` +
+        segments.map((seg, i) => {
+          const dash = Math.max(2, seg.ratio * C - (segments.length > 1 ? 2.5 : 0));
+          const el = `<circle class="donut-slice" data-seg-idx="${i}" cx="${cx}" cy="${cy}" r="${r}" fill="none"
+            stroke="${seg.color}" stroke-width="20" stroke-dasharray="${dash} ${C}" stroke-dashoffset="${-offset}" />`;
+          offset += seg.ratio * C;
+          return el;
+        }).join('');
+
+      const totalVal = items.reduce((a, b) => a + b.metrics[state.orderBy], 0);
+      const formatMetric = v => state.orderBy === 'estimatedCostFen' ? fmtYuan(v) : (state.orderBy === 'totalTokens' ? fmtCompact(v) : fmtInt(v));
+
+      const setCenter = (label, val, pct) => {
+        document.getElementById('donut-center-label').textContent = label;
+        document.getElementById('donut-center-val').textContent = val;
+        document.getElementById('donut-center-pct').textContent = pct;
+      };
+      setCenter(metricLabel, formatMetric(totalVal), '100%');
+
+      const list = document.getElementById('donut-list');
+      list.innerHTML = segments.map((seg, i) => {
+        const isSelected = (dim === 'model' && state.serviceId === seg.id) ||
+          (dim === 'api_key' && state.apiKeyId === seg.id) ||
+          (dim === 'member' && state.memberId === seg.id);
+        return `
+          <button type="button" class="donut-row ${isSelected ? 'selected' : ''}" data-seg-idx="${i}" ${seg.clickable ? '' : 'disabled'}>
+            <span class="swatch" style="background:${seg.color};width:8px;height:8px;border-radius:2px;"></span>
+            <span class="donut-name" title="${esc(seg.label)}">${esc(seg.label)}</span>
+            <span class="donut-val tabular">${formatMetric(seg.value)}</span>
+            <span class="donut-pct tabular">${fmtPct(seg.ratio)}</span>
+          </button>
+        `;
+      }).join('');
+
+      const highlightSeg = idx => {
+        const seg = segments[idx];
+        if (!seg) {
+          setCenter(metricLabel, formatMetric(totalVal), '100%');
+          svg.querySelectorAll('.donut-slice').forEach(c => { c.style.opacity = '1'; c.setAttribute('stroke-width', '20'); });
+          list.querySelectorAll('.donut-row').forEach(r => r.classList.remove('active'));
+          return;
+        }
+        setCenter(seg.label, formatMetric(seg.value), fmtPct(seg.ratio));
+        svg.querySelectorAll('.donut-slice').forEach((c, ci) => {
+          c.style.opacity = ci === idx ? '1' : '0.35';
+          c.setAttribute('stroke-width', ci === idx ? '23' : '20');
+        });
+        list.querySelectorAll('.donut-row').forEach((r, ri) => r.classList.toggle('active', ri === idx));
+      };
+
+      const drillDown = idx => {
+        const seg = segments[idx];
+        if (!seg || !seg.clickable) return;
+        applyDrillFilter(dim, seg.id, seg.label);
+      };
+
+      svg.querySelectorAll('.donut-slice').forEach(el => {
+        const i = Number(el.dataset.segIdx);
+        el.addEventListener('mouseenter', () => highlightSeg(i));
+        el.addEventListener('mouseleave', () => highlightSeg(-1));
+        el.addEventListener('click', () => drillDown(i));
+      });
+      list.querySelectorAll('.donut-row').forEach(el => {
+        const i = Number(el.dataset.segIdx);
+        el.addEventListener('mouseenter', () => highlightSeg(i));
+        el.addEventListener('mouseleave', () => highlightSeg(-1));
+        el.addEventListener('click', () => drillDown(i));
+      });
+    }
+
+    function renderBreakdown(allItems, dim) {
+      const entityTitle = { model: '模型服务', api_key: 'API Key', member: '租户成员' }[dim];
+      document.getElementById('th-entity-name').textContent = entityTitle;
+
+      const q = state.tableSearch.trim().toLowerCase();
+      const filtered = allItems
+        .filter(item => !q || item.label.toLowerCase().includes(q) || item.sub.toLowerCase().includes(q))
+        .slice(0, state.limit);
+
+      const tableView = document.getElementById('rank-table-view');
+      const barView = document.getElementById('rank-bar-view');
+      tableView.hidden = state.rankView !== 'table';
+      barView.hidden = state.rankView !== 'bar';
+
+      const tbody = document.getElementById('rank-tbody');
+      if (!filtered.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:36px;color:var(--verse-text-tertiary);">没有匹配「${esc(state.tableSearch)}」的排行项</td></tr>`;
+        document.getElementById('hbar-list').innerHTML = `<div style="text-align:center;padding:32px;color:var(--verse-text-tertiary);">暂无匹配的排行项</div>`;
+        return;
+      }
+
+      const maxRatio = filtered[0]?.ratio || 1;
+      tbody.innerHTML = filtered.map((item, idx) => {
+        const m = item.metrics;
+        const reqTotal = m.requestCount || 1;
+        const pEx = (m.exactUsageCount / reqTotal) * 100;
+        const pEs = (m.estimatedUsageCount / reqTotal) * 100;
+        const pUn = Math.max(0, 100 - pEx - pEs);
+        const isFiltered = (dim === 'model' && state.serviceId === item.id) ||
+          (dim === 'api_key' && state.apiKeyId === item.id) ||
+          (dim === 'member' && state.memberId === item.id);
+
+        return `
+          <tr data-row-id="${esc(item.id)}" class="${isFiltered ? 'is-highlighted' : ''}">
+            <td><span class="rank-num tabular ${idx < 3 ? 'top' : ''}">${idx + 1}</span></td>
+            <td>
+              <div class="entity-cell">
+                <span class="entity-avatar">${esc(item.badge)}</span>
+                <div class="entity-info">
+                  <span class="entity-name" title="${esc(item.label)}">${esc(item.label)}</span>
+                  <span class="entity-sub">${esc(item.sub)}</span>
+                </div>
+              </div>
+            </td>
+            <td class="num tabular">
+              <div class="cell-main ${state.orderBy === 'totalTokens' ? 'sorted' : ''}">${fmtInt(m.totalTokens)}</div>
+              <div class="cell-sub">入 ${fmtCompact(m.inputTokens)} / 出 ${fmtCompact(m.outputTokens)}</div>
+            </td>
+            <td class="num tabular">
+              <div class="cell-main ${state.orderBy === 'requestCount' ? 'sorted' : ''}">${fmtInt(m.requestCount)}</div>
+            </td>
+            <td class="num tabular">
+              <div class="cell-main ${state.orderBy === 'estimatedCostFen' ? 'sorted' : ''}">${fmtYuan(m.estimatedCostFen)}</div>
+              ${m.unpricedCount > 0 ? `<div class="cell-sub" style="color:var(--verse-warning);">含 ${fmtInt(m.unpricedCount)} 笔未定价</div>` : `<div class="cell-sub">已全部计价</div>`}
+            </td>
+            <td>
+              <div class="quality-cell" title="精确 ${fmtInt(m.exactUsageCount)} / 预估 ${fmtInt(m.estimatedUsageCount)} / 未知 ${fmtInt(m.unknownUsageCount)}">
+                <div class="quality-bar">
+                  <div class="split-seg-ok" style="width:${pEx.toFixed(1)}%"></div>
+                  <div class="split-seg-est" style="width:${pEs.toFixed(1)}%"></div>
+                  <div class="split-seg-unk" style="width:${pUn.toFixed(1)}%"></div>
+                </div>
+                <div class="quality-text tabular">
+                  <span>精确 ${pEx.toFixed(1)}%</span>
+                  <span>${fmtInt(m.estimatedUsageCount)}/${fmtInt(m.unknownUsageCount)}</span>
+                </div>
+              </div>
+            </td>
+            <td>
+              <div class="ratio-cell">
+                <div class="ratio-track"><div class="ratio-fill" style="width:${Math.max(4, (item.ratio / maxRatio) * 100).toFixed(1)}%"></div></div>
+                <span class="ratio-num tabular">${fmtPct(item.ratio)}</span>
+              </div>
+            </td>
+            <td class="num">
+              <div class="row-actions">
+                <button type="button" class="btn link" data-drill-id="${esc(item.id)}" style="font-size:12px;">${isFiltered ? '取消筛选' : '下钻筛选'}</button>
+                <button type="button" class="btn link" data-detail-id="${esc(item.id)}" style="font-size:12px;">详情</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+
+      // Horizontal bar alternative view
+      const formatPrimary = m => state.orderBy === 'estimatedCostFen'
+        ? fmtYuan(m.estimatedCostFen)
+        : (state.orderBy === 'totalTokens' ? fmtCompact(m.totalTokens) : fmtInt(m.requestCount) + ' 次');
+      document.getElementById('hbar-list').innerHTML = filtered.map((item, idx) => `
+        <div class="hbar-item" data-detail-id="${esc(item.id)}">
+          <div class="entity-cell">
+            <span class="rank-num tabular ${idx < 3 ? 'top' : ''}">${idx + 1}</span>
+            <div class="entity-info">
+              <span class="entity-name">${esc(item.label)}</span>
+              <span class="entity-sub">${esc(item.sub)}</span>
+            </div>
+          </div>
+          <div class="hbar-track">
+            <div class="hbar-fill" style="width:${Math.max(3, (item.ratio / maxRatio) * 100).toFixed(1)}%"></div>
+          </div>
+          <div class="hbar-value tabular">
+            ${formatPrimary(item.metrics)}
+            <small>${fmtPct(item.ratio)}</small>
+          </div>
+        </div>
+      `).join('');
+
+      // Bind row & action clicks
+      tbody.querySelectorAll('tr[data-row-id]').forEach(tr => {
+        tr.addEventListener('click', e => {
+          const drillBtn = e.target.closest('[data-drill-id]');
+          const detailBtn = e.target.closest('[data-detail-id]');
+          const item = filtered.find(x => x.id === tr.dataset.rowId);
+          if (!item) return;
+          if (drillBtn) {
+            e.stopPropagation();
+            applyDrillFilter(dim, item.id, item.label);
+          } else {
+            openItemDrawer(item, dim);
+          }
+        });
+      });
+      document.querySelectorAll('#hbar-list [data-detail-id]').forEach(el => {
+        el.addEventListener('click', () => {
+          const item = filtered.find(x => x.id === el.dataset.detailId);
+          if (item) openItemDrawer(item, dim);
+        });
+      });
+    }
+
+    function applyDrillFilter(dim, id, label) {
+      if (dim === 'model') {
+        state.serviceId = state.serviceId === id ? '' : id;
+      } else if (dim === 'api_key') {
+        state.apiKeyId = state.apiKeyId === id ? '' : id;
+      } else if (dim === 'member') {
+        state.memberId = state.memberId === id ? '' : id;
+      }
+      const isSet = (dim === 'model' && state.serviceId) || (dim === 'api_key' && state.apiKeyId) || (dim === 'member' && state.memberId);
+      showToast(isSet ? `已按「${label}」筛选全页用量数据` : `已取消「${label}」筛选`);
+      renderAll();
+    }
+
+    /* ==================== Drawers ==================== */
+    function openItemDrawer(item, dim) {
+      const m = item.metrics;
+      const dimLabel = { model: '模型服务', api_key: 'API Key', member: '成员' }[dim];
+      document.getElementById('drawer-title').textContent = item.label;
+      document.getElementById('drawer-subtitle').textContent = `${dimLabel} · ${item.sub} · 占比 ${fmtPct(item.ratio)}`;
+
+      const maxSpark = Math.max(...item.spark, 1);
+      const sparkBars = item.spark.map((v, i) => {
+        const h = Math.max(6, Math.round((v / maxSpark) * 58));
+        return `<rect x="${i * 64 + 8}" y="${66 - h}" width="42" height="${h}" rx="4" fill="var(--chart-series-1)" opacity="${0.55 + (i / 14)}"/>`;
+      }).join('');
+
+      document.getElementById('drawer-body').innerHTML = `
+        <div class="drawer-kpi-grid tabular">
+          <div class="drawer-stat">
+            <span>总 Token 消耗</span>
+            <strong>${fmtCompact(m.totalTokens)}</strong>
+            <small>输入 ${fmtCompact(m.inputTokens)} · 输出 ${fmtCompact(m.outputTokens)}</small>
+          </div>
+          <div class="drawer-stat">
+            <span>预估费用</span>
+            <strong>${fmtYuan(m.estimatedCostFen)}</strong>
+            <small>成功请求 ${fmtInt(m.requestCount)} 次</small>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <h4>近期消耗趋势（微型预览）</h4>
+          <div style="padding:12px 14px;border:1px solid var(--verse-border);border-radius:10px;background:var(--verse-subtle);">
+            <svg viewBox="0 0 448 74" style="width:100%;height:74px;display:block;">${sparkBars}</svg>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <h4>用量采集质量（Usage Quality）</h4>
+          <div class="kv-grid tabular">
+            <div class="kv-item"><span>精确上报 (Exact)</span><strong>${fmtInt(m.exactUsageCount)}</strong></div>
+            <div class="kv-item"><span>估算补齐 (Estimated)</span><strong>${fmtInt(m.estimatedUsageCount)}</strong></div>
+            <div class="kv-item"><span>未知用量 (Unknown)</span><strong style="${m.unknownUsageCount > 0 ? 'color:var(--verse-danger)' : ''}">${fmtInt(m.unknownUsageCount)}</strong></div>
+            <div class="kv-item"><span>精确占比</span><strong>${((m.exactUsageCount / Math.max(1, m.requestCount)) * 100).toFixed(2)}%</strong></div>
+          </div>
+        </div>
+
+        <div class="drawer-section">
+          <h4>计费状态拆解（Cost Status）</h4>
+          <div class="kv-grid tabular">
+            <div class="kv-item"><span>已计算费用</span><strong>${fmtInt(m.calculatedCount)}</strong></div>
+            <div class="kv-item"><span>未配置定价</span><strong style="${m.unpricedCount > 0 ? 'color:var(--verse-warning)' : ''}">${fmtInt(m.unpricedCount)}</strong></div>
+            <div class="kv-item"><span>不可计算</span><strong>${fmtInt(m.uncalculableCount)}</strong></div>
+            <div class="kv-item"><span>不计费请求</span><strong>${fmtInt(m.notChargeableCount)}</strong></div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('drawer-foot').innerHTML = `
+        <button type="button" class="btn" id="drawer-logs-btn">前往调用日志</button>
+        <button type="button" class="btn primary" id="drawer-filter-btn">以此项筛选看板</button>
+      `;
+
+      document.getElementById('drawer-logs-btn').onclick = () => {
+        closeDrawer();
+        showToast(`原型演示：将携带 ${dimLabel}「${item.label}」跳转至 /logs 调用日志页`);
+      };
+      document.getElementById('drawer-filter-btn').onclick = () => {
+        closeDrawer();
+        applyDrillFilter(dim, item.id, item.label);
+      };
+
+      document.getElementById('drawer-backdrop').hidden = false;
+    }
+
+    function openQualityDrawer() {
+      if (!currentData) return;
+      const m = currentData.total;
+      document.getElementById('drawer-title').textContent = '计量与计费口径拆解';
+      document.getElementById('drawer-subtitle').textContent = '对应 UsageMetrics 全量质量与计费状态字段';
+
+      document.getElementById('drawer-body').innerHTML = `
+        <div class="drawer-section">
+          <h4>Token 采集可信度（共 ${fmtInt(m.requestCount)} 笔成功请求）</h4>
+          <div class="kv-grid tabular">
+            <div class="kv-item"><span>精确计量 (Exact)</span><strong style="color:var(--verse-success)">${fmtInt(m.exactUsageCount)}</strong></div>
+            <div class="kv-item"><span>本地预估 (Estimated)</span><strong style="color:var(--verse-warning)">${fmtInt(m.estimatedUsageCount)}</strong></div>
+            <div class="kv-item"><span>未知用量 (Unknown)</span><strong style="${m.unknownUsageCount > 0 ? 'color:var(--verse-danger)' : ''}">${fmtInt(m.unknownUsageCount)}</strong></div>
+            <div class="kv-item"><span>精确计量率</span><strong>${((m.exactUsageCount / Math.max(1, m.requestCount)) * 100).toFixed(2)}%</strong></div>
+          </div>
+        </div>
+        <div class="drawer-section">
+          <h4>费用计算状态（Billing Status）</h4>
+          <div class="kv-grid tabular">
+            <div class="kv-item"><span>已计算 (Calculated)</span><strong>${fmtInt(m.calculatedCount)}</strong></div>
+            <div class="kv-item"><span>未定价 (Unpriced)</span><strong style="${m.unpricedCount > 0 ? 'color:var(--verse-warning)' : ''}">${fmtInt(m.unpricedCount)}</strong></div>
+            <div class="kv-item"><span>不可计算 (Uncalculable)</span><strong>${fmtInt(m.uncalculableCount)}</strong></div>
+            <div class="kv-item"><span>不计费 (Not Chargeable)</span><strong>${fmtInt(m.notChargeableCount)}</strong></div>
+          </div>
+        </div>
+        <div style="padding:12px 14px;border-radius:10px;background:var(--verse-subtle);border:1px solid var(--verse-border);font-size:12px;color:var(--verse-text-secondary);line-height:1.7;">
+          <strong style="color:var(--verse-text-primary);display:block;margin-bottom:4px;">口径说明</strong>
+          • <strong>未定价请求</strong>：调用发生时模型服务未配置有效单价，费用记为 0，建议前往「LLM 服务 → 服务管理」补充定价。<br>
+          • <strong>未知用量请求</strong>：上游未返回 usage 字段且流式中断，如已开启自助补账可在费用对账中补录。
+        </div>
+      `;
+
+      document.getElementById('drawer-foot').innerHTML = `
+        <button type="button" class="btn" id="drawer-close-2">关闭</button>
+        <button type="button" class="btn primary" id="drawer-pricing-btn">前往配置模型定价</button>
+      `;
+      document.getElementById('drawer-close-2').onclick = closeDrawer;
+      document.getElementById('drawer-pricing-btn').onclick = () => {
+        closeDrawer();
+        showToast('原型演示：跳转至 /llm-services 配置模型服务定价');
+      };
+      document.getElementById('drawer-backdrop').hidden = false;
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawer-backdrop').hidden = true;
+    }
+
+    /* ==================== Toast Helper ==================== */
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      document.getElementById('toast-msg').textContent = msg;
+      el.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+    }
+
+    /* ==================== Event Wiring ==================== */
+    function bindEvents() {
+      // Sidebar collapse & mobile drawer
+      const shell = document.getElementById('app');
+      document.getElementById('sider-toggle-btn').addEventListener('click', () => shell.classList.toggle('sider-collapsed'));
+      document.getElementById('brand-expand-btn').addEventListener('click', () => {
+        if (shell.classList.contains('sider-collapsed')) shell.classList.remove('sider-collapsed');
+      });
+      document.getElementById('mobile-menu-btn').addEventListener('click', () => shell.classList.toggle('mobile-open'));
+      document.getElementById('mobile-backdrop').addEventListener('click', () => shell.classList.remove('mobile-open'));
+
+      // Theme toggle (Light / Dark)
+      document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+        state.theme = state.theme === 'light' ? 'dark' : 'light';
+        document.documentElement.dataset.theme = state.theme === 'dark' ? 'dark' : '';
+        document.getElementById('theme-icon-sun').hidden = state.theme === 'dark';
+        document.getElementById('theme-icon-moon').hidden = state.theme === 'light';
+        showToast(state.theme === 'dark' ? '已切换至深色模式' : '已切换至浅色模式');
+      });
+
+      // Prototype scene switcher
+      document.getElementById('scene-select').addEventListener('change', e => {
+        state.scene = e.target.value;
+        renderAll();
+      });
+
+      // Tenant switcher
+      const tTrigger = document.getElementById('tenant-trigger');
+      const tMenu = document.getElementById('tenant-menu');
+      tTrigger.addEventListener('click', e => {
+        e.stopPropagation();
+        const open = tMenu.hidden;
+        tMenu.hidden = !open;
+        tTrigger.setAttribute('aria-expanded', String(open));
+      });
+      tMenu.querySelectorAll('.tenant-opt').forEach(opt => {
+        opt.addEventListener('click', () => {
+          state.tenantId = opt.dataset.tenant;
+          state.serviceId = ''; state.apiKeyId = ''; state.memberId = '';
+          tMenu.querySelectorAll('.tenant-opt').forEach(o => {
+            const active = o.dataset.tenant === state.tenantId;
+            o.classList.toggle('active', active);
+            o.querySelector('.check').hidden = !active;
+          });
+          tMenu.hidden = true;
+          tTrigger.setAttribute('aria-expanded', 'false');
+          showToast(`已切换至「${TENANTS[state.tenantId].name}」（${TENANTS[state.tenantId].role}视角）`);
+          renderAll();
+        });
+      });
+
+      // Export dropdown
+      const expBtn = document.getElementById('export-btn');
+      const expMenu = document.getElementById('export-menu');
+      expBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        const open = expMenu.hidden;
+        expMenu.hidden = !open;
+        expBtn.setAttribute('aria-expanded', String(open));
+      });
+      expMenu.querySelectorAll('.dropdown-item').forEach(item => {
+        item.addEventListener('click', () => {
+          expMenu.hidden = true;
+          const labels = { timeseries: '趋势报表', breakdown: '维度排行 (Top 100)', raw: '原始明细' };
+          showToast(`正在按当前筛选条件导出「${labels[item.dataset.export]}」(.xlsx)`);
+        });
+      });
+
+      // Close menus on outside click / ESC
+      document.addEventListener('click', () => {
+        tMenu.hidden = true;
+        expMenu.hidden = true;
+        tTrigger.setAttribute('aria-expanded', 'false');
+        expBtn.setAttribute('aria-expanded', 'false');
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          tMenu.hidden = true; expMenu.hidden = true; closeDrawer();
+        }
+      });
+
+      // Refresh button
+      document.getElementById('refresh-btn').addEventListener('click', () => {
+        const icon = document.getElementById('refresh-icon');
+        icon.classList.add('spin');
+        setTimeout(() => {
+          icon.classList.remove('spin');
+          const now = new Date();
+          document.getElementById('updated-time').textContent =
+            `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+          showToast('已刷新最新聚合统计数据');
+          renderAll();
+        }, 420);
+      });
+
+      // Preset time ranges (smart granularity pairing)
+      document.getElementById('preset-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.preset = btn.dataset.preset;
+        if (state.preset === '24h') { state.granularity = 'hour'; state.from = '2026-12-12'; state.to = '2026-12-13'; }
+        else if (state.preset === '7d') { state.granularity = 'day'; state.from = '2026-12-07'; state.to = '2026-12-13'; }
+        else if (state.preset === '30d') { state.granularity = 'day'; state.from = '2026-11-14'; state.to = '2026-12-13'; }
+        else if (state.preset === 'month') { state.granularity = 'day'; state.from = '2026-12-01'; state.to = '2026-12-13'; }
+        renderAll();
+      });
+
+      document.getElementById('date-from').addEventListener('change', e => { state.from = e.target.value; state.preset = 'custom'; renderAll(); });
+      document.getElementById('date-to').addEventListener('change', e => { state.to = e.target.value; state.preset = 'custom'; renderAll(); });
+
+      document.getElementById('granularity-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.granularity = btn.dataset.granularity;
+        renderAll();
+      });
+
+      // Resource filters
+      document.getElementById('filter-service').addEventListener('change', e => { state.serviceId = e.target.value; renderAll(); });
+      document.getElementById('filter-apikey').addEventListener('change', e => { state.apiKeyId = e.target.value; renderAll(); });
+      document.getElementById('filter-member').addEventListener('change', e => { state.memberId = e.target.value; renderAll(); });
+
+      // Clear individual filter pills
+      document.getElementById('active-pills-list').addEventListener('click', e => {
+        const btn = e.target.closest('[data-clear-filter]');
+        if (!btn) return;
+        const k = btn.dataset.clearFilter;
+        if (k === 'date') { state.preset = '7d'; state.from = '2026-12-07'; state.to = '2026-12-13'; state.granularity = 'day'; }
+        else state[k] = '';
+        renderAll();
+      });
+
+      const resetAll = () => {
+        state.scene = state.scene === 'empty' ? 'normal' : state.scene;
+        document.getElementById('scene-select').value = state.scene;
+        state.preset = '7d'; state.from = '2026-12-07'; state.to = '2026-12-13'; state.granularity = 'day';
+        state.serviceId = ''; state.apiKeyId = ''; state.memberId = ''; state.tableSearch = '';
+        document.getElementById('table-search').value = '';
+        renderAll();
+        showToast('已重置为默认近 7 天筛选范围');
+      };
+      document.getElementById('reset-filters-btn').addEventListener('click', resetAll);
+      document.getElementById('empty-reset-btn').addEventListener('click', resetAll);
+
+      // Trend metric / style / compare
+      document.getElementById('trend-metric-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.trendMetric = btn.dataset.metric;
+        renderAll();
+      });
+      document.getElementById('chart-style-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.chartStyle = btn.dataset.style;
+        renderAll();
+      });
+      document.getElementById('compare-toggle').addEventListener('change', e => {
+        state.comparePrev = e.target.checked;
+        renderAll();
+      });
+
+      // Breakdown controls
+      document.getElementById('dimension-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.dimension = btn.dataset.dim;
+        renderAll();
+      });
+      document.getElementById('order-by-select').addEventListener('change', e => { state.orderBy = e.target.value; renderAll(); });
+      document.getElementById('limit-select').addEventListener('change', e => { state.limit = Number(e.target.value); renderAll(); });
+      document.getElementById('rank-view-group').addEventListener('click', e => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        state.rankView = btn.dataset.view;
+        renderAll();
+      });
+      document.getElementById('table-search').addEventListener('input', e => {
+        state.tableSearch = e.target.value;
+        if (currentData) renderBreakdown(currentData.breakdownAll, currentData.dim);
+      });
+
+      // Quality KPI card & Budget button
+      document.getElementById('kpi-quality-card').addEventListener('click', openQualityDrawer);
+      document.getElementById('kpi-quality-card').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openQualityDrawer(); } });
+      document.getElementById('budget-action-btn').addEventListener('click', () => {
+        showToast(state.scene === 'warning' ? '原型演示：前往租户成本限额与自助补账页' : '原型演示：前往租户设置 → 成本预算管理');
+      });
+
+      // Drawer close
+      document.getElementById('drawer-close-btn').addEventListener('click', closeDrawer);
+      document.getElementById('drawer-backdrop').addEventListener('click', e => {
+        if (e.target.id === 'drawer-backdrop') closeDrawer();
+      });
+
+      // Nav placeholders
+      document.querySelectorAll('[data-nav]').forEach(btn => {
+        btn.addEventListener('click', () => showToast(`原型演示：当前聚焦「用量统计」重构稿（点击了 ${btn.textContent.trim()}）`));
+      });
+      document.getElementById('notif-btn').addEventListener('click', () => showToast('暂无未读系统通知'));
+      document.getElementById('user-pill-btn').addEventListener('click', () => showToast('个人账户：Yonagi · 可通过顶栏太阳/月亮按钮切换深浅主题'));
+    }
+
+    populateFilterOptions();
+    bindEvents();
+    renderAll();
+  </script>
+</body>
+</html>
