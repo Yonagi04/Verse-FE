@@ -4,6 +4,7 @@ import { listTenants, getTenantInfo, switchTenant as switchTenantApi, getTenantM
 import type { TenantInfoListRespDTO, TenantInfoRespDTO, TenantMembersListRespDTO } from '@/types/tenant'
 import type { Role, TenantInfo } from '@/types/user'
 import { usePermissionStore } from '@/stores/permission'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 
 export const useTenantStore = defineStore('tenant', () => {
   const tenants = ref<TenantInfoListRespDTO[]>([])
@@ -22,6 +23,7 @@ export const useTenantStore = defineStore('tenant', () => {
     tenants.value = []; currentTenant.value = null; isLoading.value = false; isSwitching.value = false
     settingsSaving.value = false; settingsDirty.value = false; preferenceSavingIds.value = []; switchGuards.clear()
     usePermissionStore().clearPermissions()
+    useTenantPlanStore().reset()
   }
   const switchGuards = new Set<() => boolean | Promise<boolean>>()
 
@@ -66,7 +68,7 @@ export const useTenantStore = defineStore('tenant', () => {
       tenants.value = result
       const current = result.find((tenant) => tenant.current)
       setCurrentTenant(current
-        ? { tenantId: current.tenantId, name: current.name, type: current.type, role: current.role }
+        ? { tenantId: current.tenantId, name: current.name, type: current.type, role: current.role, planTier: current.planTier }
         : null)
     } finally {
       if (requestSequence === listRequestSequence) isLoading.value = false
@@ -101,11 +103,14 @@ export const useTenantStore = defineStore('tenant', () => {
       tenantStateRevision++
       listRequestSequence++
       isLoading.value = false
+      const matchedPlanTier = result.planTier
+        ?? tenants.value.find((tenant) => tenant.tenantId === result.tenantId)?.planTier
       setCurrentTenant({
         tenantId: result.tenantId,
         name: result.name,
         type: result.type,
         role: result.role,
+        planTier: matchedPlanTier,
       })
       tenants.value = tenants.value.map((tenant) => ({
         ...tenant,
