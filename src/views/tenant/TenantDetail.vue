@@ -2,13 +2,16 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { CameraOutlined, CheckCircleFilled, KeyOutlined, PlusOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons-vue'
+import { CameraOutlined, CheckCircleFilled, KeyOutlined, PlusOutlined, RocketOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons-vue'
 import { getTenantOverview, selectTenantBannerPreset, uploadTenantBanner, uploadTenantLogo } from '@/api/tenant'
 import { listLlmServices } from '@/api/llmService'
 import { getUsageOverview } from '@/api/usage'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
+import { PLAN_TIER_LABELS, normalizePlanTier } from '@/types/tenantPlan'
 import { formatDate, formatDateTime } from '@/utils/date'
 import ImageCropModal from '@/components/ImageCropModal.vue'
+import PlanFeatureBadge from '@/components/PlanFeatureBadge.vue'
 import TenantCloseModal from './TenantCloseModal.vue'
 import TenantInviteTab from './TenantInviteTab.vue'
 import TenantLeaveModal from './TenantLeaveModal.vue'
@@ -30,6 +33,7 @@ const BANNER_PRESETS = ['01', '02', '03', '04'].map((id) => ({
 const route = useRoute()
 const router = useRouter()
 const tenantStore = useTenantStore()
+const planStore = useTenantPlanStore()
 
 const tenantId = computed(() => String(route.params.tenantId))
 const tenant = ref<TenantInfoRespDTO | null>(null)
@@ -61,6 +65,31 @@ const currentTenantEntry = computed(() =>
 )
 const currentRole = computed<Role | undefined>(() => tenant.value?.role ?? currentTenantEntry.value?.role)
 const isCurrentTenant = computed(() => tenantStore.currentTenant?.tenantId === tenantId.value)
+const activePlan = computed(() => isCurrentTenant.value && planStore.plan?.tenantId === tenantId.value ? planStore.plan : null)
+const resolvedPlanTier = computed(() => normalizePlanTier(activePlan.value?.planTier ?? tenant.value?.planTier ?? currentTenantEntry.value?.planTier))
+const isFreePlan = computed(() => resolvedPlanTier.value === 'FREE')
+const usageWindowLabel = computed(() => isFreePlan.value ? '近 7 天' : '本月')
+const resolvedPlanLabel = computed(() => PLAN_TIER_LABELS[resolvedPlanTier.value])
+const resolvedPlanTagColor = computed(() => {
+  if (resolvedPlanTier.value === 'PREMIUM') return 'gold'
+  if (resolvedPlanTier.value === 'STANDARD') return 'geekblue'
+  return 'default'
+})
+const canUploadCustomLogo = computed(() => activePlan.value ? activePlan.value.entitlement.customLogoEnabled : true)
+const canUploadCustomBanner = computed(() => activePlan.value ? activePlan.value.entitlement.customBannerEnabled : true)
+const quotaSummaryItems = computed(() => {
+  const current = activePlan.value
+  if (!current) return []
+  const items = [
+    { label: '模型服务', used: current.usage.llmServiceCount, limit: current.entitlement.maxLlmServices },
+    { label: '活跃 API Key', used: current.usage.activeApiKeyCount, limit: current.entitlement.maxApiKeys },
+    { label: '我的 PlayGround 预设', used: current.usage.playgroundPresetCount, limit: current.entitlement.playgroundMaxPresetsPerMember },
+  ]
+  if (current.tenantType === 'TEAM') {
+    items.unshift({ label: '活跃成员', used: current.usage.memberCount, limit: current.entitlement.maxMembers })
+  }
+  return items
+})
 const canEdit = computed(() => currentRole.value === 'SUPER_ADMIN' || currentRole.value === 'ADMIN')
 const canNotify = computed(() => canEdit.value && tenant.value?.type === 'TEAM')
 const tenantInitial = computed(() => tenant.value?.name.trim().charAt(0).toUpperCase() || 'V')
@@ -113,10 +142,18 @@ async function fetchHomeMetrics() {
   const sequence = ++metricsSequence
   monthUsage.value = null
   availableServiceCount.value = null
-  const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 7)
-  const from = `${month}-01T00:00:00`
+  const now = new Date()
+  let from: string
+  if (isFreePlan.value) {
+    const sevenDaysStart = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000)
+    const dayStr = sevenDaysStart.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
+    from = `${dayStr}T00:00:00`
+  } else {
+    const month = now.toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 7)
+    from = `${month}-01T00:00:00`
+  }
   const [usageResult, servicesResult] = await Promise.allSettled([
-    getUsageOverview(id, { from }),
+    getUsageOverview(id, { from }, { silentError: true }),
     fetchAvailableServiceCount(id),
   ])
   if (sequence !== metricsSequence) return
@@ -203,6 +240,12 @@ watch(tenantId, () => {
   void fetchDetail()
   if (isCurrentTenant.value) void fetchHomeMetrics()
 })
+watch(() => planStore.planRevision, () => {
+  if (isCurrentTenant.value) {
+    void fetchDetail()
+    void fetchHomeMetrics()
+  }
+})
 watch(() => route.query.tab, syncTab)
 watch(isCurrentTenant, (current) => {
   if (current) {
@@ -250,6 +293,24 @@ function validateImage(file: File) {
     return false
   }
   return true
+}
+
+function handleLogoClick() {
+  if (!isCurrentTenant.value || !canEdit.value) return
+  if (!canUploadCustomLogo.value) {
+    planStore.openUpgradeModal('STANDARD')
+    return
+  }
+  logoInputRef.value?.click()
+}
+
+function handleCustomBannerClick() {
+  if (!canUploadCustomBanner.value) {
+    bannerPickerVisible.value = false
+    planStore.openUpgradeModal('PREMIUM')
+    return
+  }
+  bannerInputRef.value?.click()
 }
 
 function handleMediaChange(event: Event, kind: 'logo' | 'banner') {
@@ -351,7 +412,7 @@ async function handleLeaveDone() {
             <div
               class="tenant-logo"
               :class="{ editable: isCurrentTenant && canEdit, uploading: logoUploading }"
-              @click="isCurrentTenant && canEdit && logoInputRef?.click()"
+              @click="handleLogoClick"
             >
               <img v-if="tenant.logoUrl" :src="tenant.logoUrl" :alt="`${tenant.name} Logo`" />
               <span v-else>{{ tenantInitial }}</span>
@@ -373,6 +434,7 @@ async function handleLeaveDone() {
                 <a-tag :color="tenant.type === 'TEAM' ? 'blue' : 'default'">
                   {{ tenant.type === 'TEAM' ? '团队租户' : '个人租户' }}
                 </a-tag>
+                <a-tag :color="resolvedPlanTagColor">{{ resolvedPlanLabel }}</a-tag>
                 <a-tag v-if="!isCurrentTenant" color="gold">只读查看</a-tag>
               </div>
               <div class="tenant-meta">
@@ -390,6 +452,14 @@ async function handleLeaveDone() {
             </div>
 
             <div class="tenant-actions">
+              <a-button
+                v-if="isCurrentTenant && planStore.showUpgradeEntry"
+                type="primary"
+                ghost
+                @click="planStore.openUpgradeModal()"
+              >
+                <RocketOutlined /> 升级方案
+              </a-button>
               <a-button v-if="isCurrentTenant" type="primary" @click="router.push('/dashboard')">
                 进入工作台
               </a-button>
@@ -460,6 +530,23 @@ async function handleLeaveDone() {
           </a-tabs>
 
           <div v-if="activeTab === 'home' || !isCurrentTenant" class="home-tab">
+            <a-alert
+              v-if="isCurrentTenant && planStore.hasSoftLocks"
+              type="warning"
+              show-icon
+              style="margin-bottom: 16px"
+              message="当前租户存在资源超出当前方案配额上限（已软锁定）"
+            >
+              <template #description>
+                <span>存量资源仍可继续运行，暂停新增超限项：</span>
+                <span v-for="(item, idx) in planStore.softLockedItems" :key="item.resource">
+                  {{ idx > 0 ? '、' : '' }}<strong>{{ item.label }}（{{ item.used }}/{{ item.limit }}）</strong>
+                </span>
+              </template>
+              <template #action>
+                <a-button size="small" type="primary" @click="planStore.openUpgradeModal()">升级方案</a-button>
+              </template>
+            </a-alert>
             <TenantAnnouncementBanner v-if="isCurrentTenant" :tenant-id="tenantId" :refresh-key="announcementRefreshKey" />
             <div class="home-grid">
               <div v-if="isCurrentTenant" class="home-column">
@@ -467,7 +554,7 @@ async function handleLeaveDone() {
                   <template #extra><router-link to="/usage">查看用量详情</router-link></template>
                   <div class="metrics-grid">
                     <div class="metric">
-                      <div class="metric-label">{{ canEdit ? '本月 Token 用量' : '我的本月 Token 用量' }}</div>
+                      <div class="metric-label">{{ canEdit ? `${usageWindowLabel} Token 用量` : `我的${usageWindowLabel} Token 用量` }}</div>
                       <div class="metric-value">{{ formatCount(monthUsage?.totalTokens) }}</div>
                     </div>
                     <div class="metric">
@@ -475,7 +562,7 @@ async function handleLeaveDone() {
                       <div class="metric-value">{{ formatCount(availableServiceCount) }}</div>
                     </div>
                     <div class="metric">
-                      <div class="metric-label">{{ canEdit ? '本月请求次数' : '我的本月请求次数' }}</div>
+                      <div class="metric-label">{{ canEdit ? `${usageWindowLabel}请求次数` : `我的${usageWindowLabel}请求次数` }}</div>
                       <div class="metric-value">{{ formatCount(monthUsage?.requestCount) }}</div>
                     </div>
                   </div>
@@ -515,6 +602,21 @@ async function handleLeaveDone() {
                       <strong>{{ tenant.type === 'TEAM' ? '团队租户' : '个人租户' }}</strong>
                     </div>
                     <div class="fact-row">
+                      <span>当前方案</span>
+                      <strong class="plan-fact-value">
+                        <span>{{ resolvedPlanLabel }}</span>
+                        <a-button
+                          v-if="isCurrentTenant && planStore.showUpgradeEntry"
+                          type="link"
+                          size="small"
+                          style="padding: 0; height: auto"
+                          @click="planStore.openUpgradeModal()"
+                        >
+                          升级方案
+                        </a-button>
+                      </strong>
+                    </div>
+                    <div class="fact-row">
                       <span>我的角色</span>
                       <strong>{{ roleLabel }}</strong>
                     </div>
@@ -529,6 +631,27 @@ async function handleLeaveDone() {
                     <div class="fact-row">
                       <span>最近访问</span>
                       <strong>{{ currentTenantEntry?.lastAccessedAt ? formatDateTime(currentTenantEntry.lastAccessedAt) : '从未访问' }}</strong>
+                    </div>
+                  </div>
+                </a-card>
+                <a-card v-if="isCurrentTenant && quotaSummaryItems.length" size="small" class="home-card" title="方案配额水位">
+                  <template #extra>
+                    <a-button type="link" size="small" style="padding: 0" @click="planStore.openUpgradeModal()">
+                      查看全部权益
+                    </a-button>
+                  </template>
+                  <div class="quota-list">
+                    <div v-for="item in quotaSummaryItems" :key="item.label" class="quota-item">
+                      <div class="quota-row">
+                        <span>{{ item.label }}</span>
+                        <strong :class="{ exceeded: item.used >= item.limit }">{{ item.used }} / {{ item.limit }}</strong>
+                      </div>
+                      <a-progress
+                        :percent="Math.min(100, Math.round((item.used / Math.max(1, item.limit)) * 100))"
+                        :status="item.used > item.limit ? 'exception' : item.used === item.limit ? 'normal' : 'active'"
+                        :show-info="false"
+                        size="small"
+                      />
                     </div>
                   </div>
                 </a-card>
@@ -600,9 +723,12 @@ async function handleLeaveDone() {
       </div>
       <div class="custom-cover-row">
         <span>支持 PNG、JPG、WebP，大小不超过 5MB</span>
-        <a-button :loading="bannerUploading" @click="bannerInputRef?.click()">
-          <CameraOutlined /> 上传自定义头图
-        </a-button>
+        <a-space>
+          <PlanFeatureBadge v-if="!canUploadCustomBanner" tier="PREMIUM" />
+          <a-button :loading="bannerUploading" @click="handleCustomBannerClick">
+            <CameraOutlined /> 上传自定义头图
+          </a-button>
+        </a-space>
       </div>
     </a-modal>
 
@@ -1052,5 +1178,35 @@ async function handleLeaveDone() {
   .metric:last-child { border-bottom: 0; }
 
   .quick-item { min-height: 0; }
+}
+
+.plan-fact-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quota-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.quota-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: $color-text-secondary;
+  margin-bottom: 4px;
+
+  strong {
+    color: $color-text-primary;
+    font-variant-numeric: tabular-nums;
+
+    &.exceeded {
+      color: $color-warning;
+    }
+  }
 }
 </style>

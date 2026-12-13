@@ -2,6 +2,7 @@ import { formatBudgetDateTime } from './date'
 import type { TenantActivityDetails, TenantActivityItemRespDTO } from '@/types/tenant'
 
 export const TENANT_ACTIVITY_DISABLED_CODE = 'B000339'
+export const TENANT_PLAN_FEATURE_LOCKED_CODE = 'A001809'
 
 export type TenantActivityIcon = 'setting' | 'member' | 'invite' | 'service' | 'default'
 
@@ -18,6 +19,7 @@ const actionByType: Record<string, string> = {
   ACTIVITY_RECORDING_DISABLED: '关闭了租户动态记录',
   TENANT_SETTINGS_UPDATED: '更新了租户设置',
   TENANT_PROFILE_UPDATED: '更新了租户资料',
+  TENANT_PLAN_UPGRADED: '升级了租户方案',
   TENANT_DISABLED: '停用了租户',
   MEMBER_JOINED: '加入了租户',
   MEMBER_LEFT: '离开了租户',
@@ -89,6 +91,16 @@ export function isTenantActivityDisabledError(error: unknown): boolean {
   }
   return candidate.code === TENANT_ACTIVITY_DISABLED_CODE
     || candidate.response?.data?.code === TENANT_ACTIVITY_DISABLED_CODE
+}
+
+export function isTenantActivityPlanLockedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const candidate = error as {
+    code?: string
+    response?: { data?: { code?: string } }
+  }
+  return candidate.code === TENANT_PLAN_FEATURE_LOCKED_CODE
+    || candidate.response?.data?.code === TENANT_PLAN_FEATURE_LOCKED_CODE
 }
 
 function formatDetails(details: TenantActivityDetails): string | null {

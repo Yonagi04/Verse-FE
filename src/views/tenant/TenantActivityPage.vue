@@ -3,16 +3,19 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { listTenantActivities } from '@/api/tenant'
-import { isTenantActivityDisabledError } from '@/utils/tenantActivity'
+import { isTenantActivityDisabledError, isTenantActivityPlanLockedError } from '@/utils/tenantActivity'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 import TenantActivityEntry from './TenantActivityEntry.vue'
 import type { TenantActivityItemRespDTO } from '@/types/tenant'
 
 const route = useRoute()
 const router = useRouter()
+const planStore = useTenantPlanStore()
 const tenantId = String(route.params.tenantId)
 const items = ref<TenantActivityItemRespDTO[]>([])
 const loading = ref(false)
 const initialLoaded = ref(false)
+const planLocked = ref(false)
 const hasMore = ref(true)
 const nextCursor = ref<string | null>(null)
 const sentinel = ref<HTMLElement | null>(null)
@@ -51,6 +54,13 @@ async function loadNextBatch() {
     if (!hasMore.value) observer?.disconnect()
     await nextTick()
   } catch (error) {
+    if (isTenantActivityPlanLockedError(error)) {
+      planLocked.value = true
+      hasMore.value = false
+      initialLoaded.value = true
+      observer?.disconnect()
+      return
+    }
     if (isTenantActivityDisabledError(error)) {
       hasMore.value = false
       observer?.disconnect()
@@ -78,6 +88,16 @@ function observeSentinel(element: HTMLElement | null) {
 
 watch(sentinel, observeSentinel)
 watch(hasMore, () => observeSentinel(sentinel.value))
+watch(() => planStore.planRevision, () => {
+  if (planLocked.value && planStore.entitlement?.activityRecordingEnabled) {
+    planLocked.value = false
+    hasMore.value = true
+    nextCursor.value = null
+    items.value = []
+    initialLoaded.value = false
+    void loadNextBatch()
+  }
+})
 
 onMounted(loadNextBatch)
 onBeforeUnmount(() => observer?.disconnect())
@@ -102,8 +122,20 @@ onBeforeUnmount(() => observer?.disconnect())
     </header>
 
     <a-spin :spinning="loading && !initialLoaded">
+      <a-result
+        v-if="planLocked"
+        status="info"
+        title="当前方案不支持查看租户动态"
+        sub-title="租户动态记录与历史时间线为标准版及以上专属能力；降级期间既有动态数据会安全保留，升级后立即恢复查看与记录。"
+      >
+        <template #extra>
+          <a-button type="primary" @click="planStore.openUpgradeModal('STANDARD')">
+            升级方案
+          </a-button>
+        </template>
+      </a-result>
       <a-empty
-        v-if="initialLoaded && items.length === 0"
+        v-else-if="initialLoaded && items.length === 0"
         description="租户暂时没有动态哦"
       />
       <div v-else class="timeline">

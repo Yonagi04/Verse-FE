@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type { CostWarningConfig } from '@/types/costBudget'
-const props = defineProps<{ modelValue: CostWarningConfig; disabled?: boolean }>()
+import PlanFeatureBadge from '@/components/PlanFeatureBadge.vue'
+const props = defineProps<{ modelValue: CostWarningConfig; disabled?: boolean; allowedChannels?: ('IN_APP' | 'EMAIL' | 'SMS')[] }>()
 const emit = defineEmits<{ 'update:modelValue': [value: CostWarningConfig] }>()
+function isChannelLocked(channel: 'IN_APP' | 'EMAIL' | 'SMS') {
+  return Array.isArray(props.allowedChannels) && !props.allowedChannels.includes(channel)
+}
 function updateWarning(value: Partial<CostWarningConfig>) { emit('update:modelValue', { ...props.modelValue, ...value }) }
 </script>
 <template>
@@ -12,7 +16,13 @@ function updateWarning(value: Partial<CostWarningConfig>) { emit('update:modelVa
         </a-form-item>
         <a-form-item label="阈值预警渠道" :colon="false" :label-col="{ span: 24 }" :wrapper-col="{ span: 24 }" :validate-status="modelValue.channels.length ? undefined : 'error'" :help="modelValue.channels.length ? undefined : '开启预警时至少选择一个渠道'">
           <a-checkbox-group :value="modelValue.channels" :disabled="disabled" @update:value="updateWarning({ channels: $event as CostWarningConfig['channels'] })">
-            <a-checkbox value="IN_APP">站内系统公告</a-checkbox><a-checkbox value="SMS">短信</a-checkbox><a-checkbox value="EMAIL">邮件</a-checkbox>
+            <a-checkbox value="IN_APP">站内系统公告</a-checkbox>
+            <a-checkbox value="SMS" :disabled="disabled || isChannelLocked('SMS')">
+              <span class="channel-option"><span>短信</span><PlanFeatureBadge v-if="isChannelLocked('SMS')" tier="PREMIUM" /></span>
+            </a-checkbox>
+            <a-checkbox value="EMAIL" :disabled="disabled || isChannelLocked('EMAIL')">
+              <span class="channel-option"><span>邮件</span><PlanFeatureBadge v-if="isChannelLocked('EMAIL')" tier="STANDARD" /></span>
+            </a-checkbox>
           </a-checkbox-group>
           <p class="hint">站内公告面向全体成员，短信和邮件仅发送给有效管理员。</p>
         </a-form-item>
@@ -20,6 +30,7 @@ function updateWarning(value: Partial<CostWarningConfig>) { emit('update:modelVa
 </template>
 <style lang="scss" scoped>
 .warning-fields { display: grid; gap: 28px; min-width: 0; }
+.channel-option { display: inline-flex; align-items: center; gap: 6px; }
 :deep(.ant-form-item) { margin-bottom: 0; min-width: 0; }
 :deep(.ant-form-item-row) { flex-direction: column; align-items: stretch; }
 :deep(.ant-form-item-label) { flex: none; padding: 0 0 8px; text-align: left; white-space: normal; }

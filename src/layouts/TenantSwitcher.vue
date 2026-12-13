@@ -5,6 +5,7 @@ import { message } from 'ant-design-vue'
 import { CheckOutlined, DownOutlined, PushpinFilled, StarFilled, SwapOutlined } from '@ant-design/icons-vue'
 import { useTenantStore } from '@/stores/tenant'
 import { useThemeStore } from '@/stores/theme'
+import { PLAN_TIER_LABELS, normalizePlanTier } from '@/types/tenantPlan'
 
 const router = useRouter()
 const tenantStore = useTenantStore()
@@ -29,6 +30,14 @@ function roleLabel(role?: string) {
   if (role === 'SUPER_ADMIN') return '超级管理员'
   if (role === 'ADMIN') return '管理员'
   return '成员'
+}
+
+function planLabel(tier?: string | null) {
+  return PLAN_TIER_LABELS[normalizePlanTier(tier)]
+}
+
+function planClass(tier?: string | null) {
+  return `plan-${normalizePlanTier(tier).toLowerCase()}`
 }
 
 function close() {
@@ -94,7 +103,12 @@ onUnmounted(() => {
         <span class="tenant-mark">{{ tenantStore.currentTenant?.name?.charAt(0).toUpperCase() || '?' }}</span>
         <span v-if="!themeStore.sidebarCollapsed" class="trigger-copy">
           <strong>{{ tenantStore.currentTenant?.name || '暂无当前租户' }}</strong>
-          <small>{{ tenantStore.currentTenant ? roleLabel(tenantStore.currentTenant.role) : '选择租户' }}</small>
+          <small class="meta-line">
+            <span>{{ tenantStore.currentTenant ? roleLabel(tenantStore.currentTenant.role) : '选择租户' }}</span>
+            <span v-if="tenantStore.currentTenant" class="plan-chip" :class="planClass(tenantStore.currentTenant.planTier)">
+              {{ planLabel(tenantStore.currentTenant.planTier) }}
+            </span>
+          </small>
         </span>
         <DownOutlined v-if="!themeStore.sidebarCollapsed" class="trigger-arrow" :class="{ expanded: open }" />
       </button>
@@ -111,7 +125,13 @@ onUnmounted(() => {
             :disabled="tenantStore.isSwitching"
             @click="selectTenant(tenant.tenantId, tenant.name)">
             <span class="option-mark">{{ tenant.name.charAt(0).toUpperCase() || '?' }}</span>
-            <span class="option-copy"><strong>{{ tenant.name }}</strong><small>{{ roleLabel(tenant.role) }}</small></span>
+            <span class="option-copy">
+              <strong>{{ tenant.name }}</strong>
+              <small class="meta-line">
+                <span>{{ roleLabel(tenant.role) }}</span>
+                <span class="plan-chip" :class="planClass(tenant.planTier)">{{ planLabel(tenant.planTier) }}</span>
+              </small>
+            </span>
             <PushpinFilled v-if="tenant.pinned" class="preference-icon" aria-label="已置顶" />
             <StarFilled v-if="tenant.favorite" class="preference-icon" aria-label="已收藏" />
             <CheckOutlined v-if="tenantStore.currentTenantId === tenant.tenantId" class="current-icon" />
@@ -140,6 +160,11 @@ onUnmounted(() => {
 .trigger-copy, .option-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .trigger-copy strong, .option-copy strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 13px; }
 .trigger-copy small, .option-copy small { color: $color-text-secondary; font-size: 11px; }
+.meta-line { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; }
+.plan-chip { display: inline-flex; align-items: center; padding: 0 5px; height: 16px; border-radius: 4px; font-size: 10px; font-weight: 500; line-height: 1; }
+.plan-free { background: $color-bg-secondary; color: $color-text-secondary; border: 1px solid $color-border; }
+.plan-standard { background: theme-alpha('link', .1); color: $color-primary; border: 1px solid theme-alpha('link', .22); }
+.plan-premium { background: theme-alpha('warning', .14); color: $color-warning; border: 1px solid theme-alpha('warning', .3); }
 .trigger-arrow { flex: none; color: $color-text-secondary; font-size: 11px; transition: transform .2s ease; }
 .trigger-arrow.expanded { transform: rotate(180deg); }
 .switch-menu { position: absolute; top: calc(100% - 5px); left: 10px; width: 260px; padding: 10px; border: 1px solid $color-border; border-radius: $radius-card; background: $color-bg-elevated; box-shadow: $shadow-light; }
