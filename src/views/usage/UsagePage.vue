@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { DownloadOutlined, DownOutlined, ReloadOutlined } from '@ant-design/icons-vue'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
+import { normalizePlanTier } from '@/types/tenantPlan'
+import PlanFeatureBadge from '@/components/PlanFeatureBadge.vue'
 import {
   downloadUsageExport,
   getUsageBreakdown,
@@ -24,9 +27,11 @@ import type {
 import type { TenantCostStatus } from '@/types/tenantCostBudget'
 import {
   computePreviousWindow,
+  formatLocalDateYmd,
   formatSnapshotTime,
   resolveDrilldownFilterId,
   resolvePresetRange,
+  shiftLocalDays,
   type UsageTimePreset,
 } from '@/utils/usage'
 import UsageSummaryCards from './components/UsageSummaryCards.vue'
@@ -42,7 +47,34 @@ interface ActiveFilterPill {
 }
 
 const tenantStore = useTenantStore()
+const planStore = useTenantPlanStore()
 const tenantId = computed(() => tenantStore.currentTenantId)
+const usageEntitlement = computed(() => planStore.plan?.tenantId === tenantId.value ? planStore.entitlement : null)
+const effectivePlanTier = computed(() =>
+  usageEntitlement.value ? planStore.currentTier : normalizePlanTier(tenantStore.currentTenant?.planTier),
+)
+const usageMaxRangeDays = computed(() => {
+  if (usageEntitlement.value) return usageEntitlement.value.usageMaxRangeDays
+  if (effectivePlanTier.value === 'PREMIUM') return 366
+  if (effectivePlanTier.value === 'STANDARD') return 90
+  return 7
+})
+const canAllGranularities = computed(() =>
+  usageEntitlement.value ? usageEntitlement.value.usageAllGranularitiesEnabled : effectivePlanTier.value !== 'FREE',
+)
+const canSummaryExport = computed(() =>
+  usageEntitlement.value ? usageEntitlement.value.usageSummaryExportEnabled : effectivePlanTier.value !== 'FREE',
+)
+const canRawExport = computed(() =>
+  usageEntitlement.value ? usageEntitlement.value.usageRawExportEnabled : effectivePlanTier.value === 'PREMIUM',
+)
+const canUse24hPreset = computed(() => canAllGranularities.value)
+const canUse30dPreset = computed(() => usageMaxRangeDays.value >= 30)
+const canUseMonthPreset = computed(() => usageMaxRangeDays.value >= 31)
+const canComparePrevious = computed(() => usageMaxRangeDays.value >= 14)
+const compareDisabledTooltip = computed(() =>
+  `当前方案仅支持回溯近 ${usageMaxRangeDays.value} 天，升级至标准版后可开启上周期对比`,
+)
 const tenantName = computed(() => tenantStore.currentTenant?.name || '当前租户')
 
 const preset = ref<UsageTimePreset>('7d')
@@ -213,6 +245,11 @@ async function loadBudgetStatus() {
 }
 
 async function loadPreviousPeriod(id: string, currentReport: UsageReport) {
+  if (!canComparePrevious.value) {
+    compareSequence++
+    previousReport.value = null
+    return
+  }
   const current = ++compareSequence
   const prevWindow = computePreviousWindow(currentReport.from, currentReport.to)
   if (!prevWindow) {
@@ -221,14 +258,18 @@ async function loadPreviousPeriod(id: string, currentReport: UsageReport) {
   }
   compareLoading.value = true
   try {
-    const prev = await getUsageTimeseries(id, {
-      granularity: granularity.value,
-      from: prevWindow.from,
-      to: prevWindow.to,
-      userId: userId.value,
-      apiKeyId: apiKeyId.value,
-      serviceId: serviceId.value,
-    })
+    const prev = await getUsageTimeseries(
+      id,
+      {
+        granularity: granularity.value,
+        from: prevWindow.from,
+        to: prevWindow.to,
+        userId: userId.value,
+        apiKeyId: apiKeyId.value,
+        serviceId: serviceId.value,
+      },
+      { silentError: true },
+    )
     if (current === compareSequence) previousReport.value = prev
   } catch {
     if (current === compareSequence) previousReport.value = null
@@ -238,6 +279,7 @@ async function loadPreviousPeriod(id: string, currentReport: UsageReport) {
 }
 
 async function load() {
+  window.clearTimeout(timer)
   const id = tenantId.value
   const current = ++reportSequence
   if (!id) {
@@ -281,7 +323,52 @@ function scheduleLoad() {
   timer = window.setTimeout(load, 250)
 }
 
+function isPresetAllowed(target: Exclude<UsageTimePreset, 'custom'>): boolean {
+  if (target === '24h') return canUse24hPreset.value
+  if (target === '30d') return canUse30dPreset.value
+  if (target === 'month') return canUseMonthPreset.value
+  return true
+}
+
+function isCustomRangeWithinPlan(range: [string, string]): boolean {
+  const [start, end] = range
+  if (!start || !end || start > end) return false
+  const [sy, sm, sd] = start.split('-').map(Number)
+  const [ey, em, ed] = end.split('-').map(Number)
+  const spanDays = Math.round((Date.UTC(ey, em - 1, ed) - Date.UTC(sy, sm - 1, sd)) / 86_400_000) + 1
+  const earliestYmd = formatLocalDateYmd(shiftLocalDays(new Date(), -usageMaxRangeDays.value))
+  return spanDays <= usageMaxRangeDays.value && start >= earliestYmd
+}
+
+/** 切换租户或套餐降级后自动收敛不合法的粒度、时间范围与周期对比状态，避免直接触发越窗报错。 */
+function clampFiltersToPlan(): boolean {
+  let changed = false
+  if (!canAllGranularities.value && granularity.value !== 'day') {
+    granularity.value = 'day'
+    changed = true
+  }
+  const presetInvalid = preset.value !== 'custom' && !isPresetAllowed(preset.value)
+  const customInvalid = preset.value === 'custom' && dateRange.value != null && !isCustomRangeWithinPlan(dateRange.value)
+  if (presetInvalid || customInvalid) {
+    preset.value = '7d'
+    granularity.value = 'day'
+    dateRange.value = null
+    changed = true
+  }
+  if (!canComparePrevious.value && compareEnabled.value) {
+    compareEnabled.value = false
+    compareSequence++
+    previousReport.value = null
+    changed = true
+  }
+  return changed
+}
+
 function handlePresetSelect(nextPreset: Exclude<UsageTimePreset, 'custom'>) {
+  if (!isPresetAllowed(nextPreset)) {
+    planStore.openUpgradeModal('STANDARD')
+    return
+  }
   preset.value = nextPreset
   const resolved = resolvePresetRange(nextPreset)
   granularity.value = resolved.granularity
@@ -342,7 +429,16 @@ async function handleManualRefresh() {
 }
 
 function handleExportMenu({ key }: { key: string | number }) {
-  void exportReport(String(key) as UsageExportType)
+  const type = String(key) as UsageExportType
+  if ((type === 'timeseries' || type === 'breakdown') && !canSummaryExport.value) {
+    planStore.openUpgradeModal('STANDARD')
+    return
+  }
+  if (type === 'raw' && !canRawExport.value) {
+    planStore.openUpgradeModal('PREMIUM')
+    return
+  }
+  void exportReport(type)
 }
 
 async function exportReport(type: UsageExportType) {
@@ -363,6 +459,7 @@ async function exportReport(type: UsageExportType) {
 }
 
 onMounted(async () => {
+  clampFiltersToPlan()
   await Promise.all([loadOptions(), loadBudgetStatus()])
   await load()
 })
@@ -376,12 +473,23 @@ watch(tenantId, async () => {
   apiKeyId.value = undefined
   serviceId.value = undefined
   previousReport.value = null
+  clampFiltersToPlan()
   await Promise.all([loadOptions(), loadBudgetStatus()])
   await load()
 })
 
+watch([canAllGranularities, usageMaxRangeDays, () => planStore.planRevision], ([, , nextRev], [, , prevRev]) => {
+  const clamped = clampFiltersToPlan()
+  if (!clamped && nextRev !== prevRev && tenantId.value) {
+    void load()
+  }
+})
+
 watch(compareEnabled, enabled => {
-  if (!enabled) {
+  if (!enabled || !canComparePrevious.value) {
+    if (enabled && !canComparePrevious.value) {
+      compareEnabled.value = false
+    }
     compareSequence++
     previousReport.value = null
     return
@@ -430,10 +538,25 @@ onBeforeUnmount(() => window.clearTimeout(timer))
           </a-button>
           <template #overlay>
             <a-menu @click="handleExportMenu">
-              <a-menu-item key="timeseries">导出趋势报表 (.xlsx)</a-menu-item>
-              <a-menu-item key="breakdown">导出维度排行 (Top 100)</a-menu-item>
+              <a-menu-item key="timeseries">
+                <span class="export-menu-item">
+                  <span>导出趋势报表 (.xlsx)</span>
+                  <PlanFeatureBadge v-if="!canSummaryExport" tier="STANDARD" :clickable="false" />
+                </span>
+              </a-menu-item>
+              <a-menu-item key="breakdown">
+                <span class="export-menu-item">
+                  <span>导出维度排行 (Top 100)</span>
+                  <PlanFeatureBadge v-if="!canSummaryExport" tier="STANDARD" :clickable="false" />
+                </span>
+              </a-menu-item>
               <a-menu-divider />
-              <a-menu-item key="raw">导出原始明细 (.xlsx)</a-menu-item>
+              <a-menu-item key="raw">
+                <span class="export-menu-item">
+                  <span>导出原始明细 (.xlsx)</span>
+                  <PlanFeatureBadge v-if="!canRawExport" tier="PREMIUM" :clickable="false" />
+                </span>
+              </a-menu-item>
             </a-menu>
           </template>
         </a-dropdown>
@@ -460,10 +583,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
               aria-label="快捷时间范围"
               @update:value="handlePresetSelect"
             >
-              <a-radio-button value="24h">近 24 小时</a-radio-button>
+              <a-radio-button value="24h" :disabled="!canUse24hPreset">近 24 小时</a-radio-button>
               <a-radio-button value="7d">近 7 天</a-radio-button>
-              <a-radio-button value="30d">近 30 天</a-radio-button>
-              <a-radio-button value="month">本月</a-radio-button>
+              <a-radio-button value="30d" :disabled="!canUse30dPreset">近 30 天</a-radio-button>
+              <a-radio-button value="month" :disabled="!canUseMonthPreset">本月</a-radio-button>
             </a-radio-group>
 
             <a-range-picker
@@ -480,10 +603,10 @@ onBeforeUnmount(() => window.clearTimeout(timer))
             <span class="filter-divider" aria-hidden="true" />
 
             <a-radio-group v-model:value="granularity" aria-label="统计粒度">
-              <a-radio-button value="hour">时</a-radio-button>
+              <a-radio-button value="hour" :disabled="!canAllGranularities">时</a-radio-button>
               <a-radio-button value="day">日</a-radio-button>
-              <a-radio-button value="week">周</a-radio-button>
-              <a-radio-button value="month">月</a-radio-button>
+              <a-radio-button value="week" :disabled="!canAllGranularities">周</a-radio-button>
+              <a-radio-button value="month" :disabled="!canAllGranularities">月</a-radio-button>
             </a-radio-group>
           </div>
 
@@ -601,6 +724,8 @@ onBeforeUnmount(() => window.clearTimeout(timer))
           :previous-points="previousReport?.points ?? []"
           :compare-enabled="compareEnabled"
           :compare-loading="compareLoading"
+          :compare-disabled="!canComparePrevious"
+          :compare-tooltip="compareDisabledTooltip"
           @update:compare-enabled="compareEnabled = $event"
         />
 
@@ -843,5 +968,13 @@ onBeforeUnmount(() => window.clearTimeout(timer))
   .filter-selects {
     grid-template-columns: 1fr;
   }
+}
+
+.export-menu-item {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 190px;
 }
 </style>

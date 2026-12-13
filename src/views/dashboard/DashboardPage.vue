@@ -39,6 +39,9 @@ const playgroundStore = usePlaygroundStore()
 const {
   activeTenantId,
   currentTenant,
+  isAuditPlanAllowed,
+  isActivityPlanAllowed,
+  is30dTrendAllowed,
   canManageLlm,
   canReadAllUsage,
   llmCount,
@@ -266,7 +269,7 @@ onMounted(() => {
             </a-col>
 
             <a-col :xs="24" :sm="12" :lg="6">
-              <router-link to="/logs" class="kpi-link">
+              <router-link :to="isAuditPlanAllowed ? '/logs' : '/usage'" class="kpi-link">
                 <a-card class="wb-card kpi-card" :loading="usageLoading" hoverable>
                   <div class="kpi-top">
                     <span class="kpi-label">今日 API 调用</span>
@@ -302,6 +305,7 @@ onMounted(() => {
             :points="activeTrendPoints"
             :loading="activeTrendLoading"
             :data-delay-minutes="usage?.dataDelayMinutes"
+            :allow-30d="is30dTrendAllowed"
           />
 
           <!-- C. Top 消耗排行 -->
@@ -312,8 +316,9 @@ onMounted(() => {
             :loading="breakdownLoading"
           />
 
-          <!-- D. 最近调用记录 -->
+          <!-- D. 最近调用记录（标准版及以上开放） -->
           <WorkbenchRecentLogsCard
+            v-if="isAuditPlanAllowed"
             :tenant-id="activeTenantId"
             :logs="recentLogs"
             :loading="logsLoading"
@@ -375,42 +380,52 @@ onMounted(() => {
             :loading="costLoading"
           />
 
-          <!-- G. 待办与租户动态 -->
-          <a-card class="wb-card" :loading="activitiesLoading">
+          <!-- G. 待办与租户动态（免费版仅在存在待审批申请时展示待办，不展示动态模块） -->
+          <a-card v-if="isActivityPlanAllowed || unreviewedJoinCount > 0" class="wb-card" :loading="activitiesLoading">
             <template #title>
-              <span class="card-title-text">待办与租户动态</span>
+              <span class="card-title-text">{{ isActivityPlanAllowed ? '待办与租户动态' : '成员加入待办' }}</span>
             </template>
-            <template #extra>
+            <template v-if="isActivityPlanAllowed" #extra>
               <router-link :to="`/tenants/${activeTenantId}/activities`" class="inline-link">全部动态 →</router-link>
             </template>
 
             <div v-if="unreviewedJoinCount > 0" class="approval-box">
               <span>有 <strong>{{ unreviewedJoinCount }}</strong> 条成员加入申请待审批</span>
-              <router-link :to="`/tenants/${activeTenantId}`" custom v-slot="{ href, navigate }">
+              <router-link :to="{ path: `/tenants/${activeTenantId}`, query: { tab: 'invites' } }" custom v-slot="{ href, navigate }">
                 <a-button type="primary" size="small" :href="href" @click="navigate">去处理</a-button>
               </router-link>
             </div>
 
-            <div v-if="activitiesDisabled" class="card-empty">
-              <a-empty :image="false" description="当前租户未开启操作动态记录" />
-            </div>
-            <div v-else-if="!activitiesLoading && !formattedActivities.length" class="card-empty">
-              <a-empty :image="false" description="暂无最近租户动态" />
-            </div>
-            <div v-else class="activity-list">
-              <div v-for="entry in formattedActivities" :key="entry.raw.eventId" class="activity-item">
-                <span class="activity-dot"></span>
-                <div class="activity-content">
-                  <div class="activity-text">
-                    <strong>{{ entry.formatted.actorName }}</strong>
-                    {{ entry.formatted.action }}
-                    <strong v-if="entry.formatted.targetName">{{ entry.formatted.targetName }}</strong>
+            <template v-if="isActivityPlanAllowed">
+              <div v-if="activitiesDisabled" class="card-empty">
+                <a-empty :image="false" description="当前租户未开启操作动态记录">
+                  <router-link
+                    v-if="canManageLlm"
+                    :to="{ path: `/tenants/${activeTenantId}`, query: { tab: 'settings' } }"
+                    class="inline-link"
+                  >
+                    前往租户设置开启 →
+                  </router-link>
+                </a-empty>
+              </div>
+              <div v-else-if="!activitiesLoading && !formattedActivities.length" class="card-empty">
+                <a-empty :image="false" description="暂无最近租户动态" />
+              </div>
+              <div v-else class="activity-list">
+                <div v-for="entry in formattedActivities" :key="entry.raw.eventId" class="activity-item">
+                  <span class="activity-dot"></span>
+                  <div class="activity-content">
+                    <div class="activity-text">
+                      <strong>{{ entry.formatted.actorName }}</strong>
+                      {{ entry.formatted.action }}
+                      <strong v-if="entry.formatted.targetName">{{ entry.formatted.targetName }}</strong>
+                    </div>
+                    <div v-if="entry.formatted.detailText" class="activity-detail">{{ entry.formatted.detailText }}</div>
+                    <div class="activity-time">{{ entry.raw.occurredAt.replace('T', ' ').slice(0, 16) }}</div>
                   </div>
-                  <div v-if="entry.formatted.detailText" class="activity-detail">{{ entry.formatted.detailText }}</div>
-                  <div class="activity-time">{{ entry.raw.occurredAt.replace('T', ' ').slice(0, 16) }}</div>
                 </div>
               </div>
-            </div>
+            </template>
           </a-card>
 
           <!-- H. Skill 广场精选 -->
