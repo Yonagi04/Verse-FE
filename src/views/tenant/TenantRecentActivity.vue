@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { message } from 'ant-design-vue'
 import { getTenantActivityStatus, listTenantActivities } from '@/api/tenant'
-import { isTenantActivityDisabledError } from '@/utils/tenantActivity'
+import { isTenantActivityDisabledError, isTenantActivityPlanLockedError } from '@/utils/tenantActivity'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
+import { useTenantStore } from '@/stores/tenant'
+import { normalizePlanTier } from '@/types/tenantPlan'
 import TenantActivityEntry from './TenantActivityEntry.vue'
 import type { TenantActivityItemRespDTO } from '@/types/tenant'
 
@@ -10,28 +13,65 @@ const props = defineProps<{
   tenantId: string
 }>()
 
+const tenantStore = useTenantStore()
+const planStore = useTenantPlanStore()
 const visible = ref(false)
 const loading = ref(false)
 const loaded = ref(false)
 const failed = ref(false)
 const items = ref<TenantActivityItemRespDTO[]>([])
+let loadSequence = 0
+let loadedVersionKey: string | null = null
 
-onMounted(async () => {
+const planLocked = computed(() =>
+  planStore.plan?.tenantId === props.tenantId
+    ? !planStore.entitlement?.activityRecordingEnabled
+    : tenantStore.currentTenant?.tenantId === props.tenantId
+      && normalizePlanTier(tenantStore.currentTenant?.planTier) === 'FREE',
+)
+
+async function loadRecentActivities() {
+  if (planLocked.value) {
+    loadSequence++
+    loadedVersionKey = null
+    visible.value = false
+    loading.value = false
+    loaded.value = false
+    failed.value = false
+    items.value = []
+    return
+  }
+  const versionKey = `${props.tenantId}:${planStore.planRevision}`
+  if (loadedVersionKey === versionKey) {
+    return
+  }
+  loadedVersionKey = versionKey
+  const sequence = ++loadSequence
+  const targetTenantId = props.tenantId
   try {
-    const status = await getTenantActivityStatus(props.tenantId)
-    if (!status.enabled) return
+    const status = await getTenantActivityStatus(targetTenantId)
+    if (sequence !== loadSequence) return
+    if (!status.enabled) {
+      visible.value = false
+      items.value = []
+      loaded.value = false
+      return
+    }
     visible.value = true
     loading.value = true
+    failed.value = false
     try {
       const response = await listTenantActivities(
-        props.tenantId,
+        targetTenantId,
         { limit: 3 },
         { silentError: true },
       )
+      if (sequence !== loadSequence) return
       items.value = response.items.slice(0, 3)
       loaded.value = true
     } catch (error) {
-      if (isTenantActivityDisabledError(error)) {
+      if (sequence !== loadSequence) return
+      if (isTenantActivityDisabledError(error) || isTenantActivityPlanLockedError(error)) {
         visible.value = false
         return
       }
@@ -39,12 +79,25 @@ onMounted(async () => {
       const text = error instanceof Error ? error.message : '动态加载失败'
       message.error(text)
     } finally {
-      loading.value = false
+      if (sequence === loadSequence) {
+        loading.value = false
+      }
     }
   } catch {
+    if (sequence === loadSequence) {
+      loadedVersionKey = null
+    }
     // 状态请求错误由统一请求拦截器处理。
   }
-})
+}
+
+watch(
+  [() => props.tenantId, planLocked, () => planStore.planRevision],
+  () => {
+    void loadRecentActivities()
+  },
+  { immediate: true },
+)
 </script>
 
 <template>

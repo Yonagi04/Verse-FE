@@ -55,6 +55,7 @@ export interface TenantInfo {
   name: string
   type: TenantType
   role: Role
+  planTier?: 'FREE' | 'STANDARD' | 'PREMIUM'
 }
 
 export interface UserRegisterRespDTO {

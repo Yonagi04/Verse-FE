@@ -32,11 +32,15 @@ const props = withDefaults(defineProps<{
   previousPoints?: UsagePoint[]
   compareEnabled?: boolean
   compareLoading?: boolean
+  compareDisabled?: boolean
+  compareTooltip?: string
 }>(), {
   loading: false,
   interactive: false,
   compareEnabled: false,
   compareLoading: false,
+  compareDisabled: false,
+  compareTooltip: '',
 })
 
 const emit = defineEmits<{
@@ -305,6 +309,7 @@ const option = computed(() => {
 })
 
 function handleCompareChange(checked: boolean) {
+  if (props.compareDisabled) return
   emit('update:compareEnabled', checked)
 }
 </script>
@@ -325,13 +330,15 @@ function handleCompareChange(checked: boolean) {
 
     <template v-if="interactive" #extra>
       <div class="trend-controls">
-        <a-checkbox
-          :checked="compareEnabled"
-          :disabled="compareLoading"
-          @update:checked="handleCompareChange"
-        >
-          <span class="compare-label">对比上周期</span>
-        </a-checkbox>
+        <a-tooltip :title="compareDisabled && compareTooltip ? compareTooltip : undefined">
+          <a-checkbox
+            :checked="compareEnabled"
+            :disabled="compareLoading || compareDisabled"
+            @update:checked="handleCompareChange"
+          >
+            <span class="compare-label">对比上周期</span>
+          </a-checkbox>
+        </a-tooltip>
         <a-radio-group v-model:value="metric" size="small" button-style="solid" aria-label="趋势指标">
           <a-radio-button value="tokens">Token</a-radio-button>
           <a-radio-button value="cost">预估费用</a-radio-button>

@@ -1,12 +1,38 @@
 import request from './request'
-import axios from 'axios'
+import axios, { type AxiosRequestConfig } from 'axios'
 import { getToken } from '@/utils/auth'
 import type { Result } from '@/types/api'
 import type { UsageBreakdown, UsageBreakdownFilters, UsageDashboard, UsageExportType, UsageFilterOptions, UsageMetrics, UsageReport, UsageReportFilters } from '@/types/usage'
 
 export const getUsageDashboard = (tenantId:string):Promise<UsageDashboard> => request.get(`/usage/${tenantId}/dashboard`)
-export const getUsageOverview = (tenantId:string, params:Omit<UsageReportFilters,'granularity'>):Promise<UsageMetrics> => request.get(`/usage/${tenantId}/overview`,{params})
-export const getUsageTimeseries = (tenantId:string, params:UsageReportFilters):Promise<UsageReport> => request.get(`/usage/${tenantId}/timeseries`,{params})
+export const getUsageOverview = (
+  tenantId: string,
+  params: Omit<UsageReportFilters, 'granularity'>,
+  config?: AxiosRequestConfig,
+): Promise<UsageMetrics> => {
+  const requestConfig: AxiosRequestConfig = {
+    ...config,
+    params: {
+      ...(config?.params && typeof config.params === 'object' ? config.params : {}),
+      ...params,
+    },
+  }
+  return request.get(`/usage/${tenantId}/overview`, requestConfig)
+}
+export const getUsageTimeseries = (
+  tenantId: string,
+  params: UsageReportFilters,
+  config?: AxiosRequestConfig,
+): Promise<UsageReport> => {
+  const requestConfig: AxiosRequestConfig = {
+    ...config,
+    params: {
+      ...(config?.params && typeof config.params === 'object' ? config.params : {}),
+      ...params,
+    },
+  }
+  return request.get(`/usage/${tenantId}/timeseries`, requestConfig)
+}
 export const getUsageBreakdown = (tenantId:string, params:UsageBreakdownFilters):Promise<UsageBreakdown> => request.get(`/usage/${tenantId}/breakdown`,{params})
 export const getUsageFilterOptions = (tenantId:string):Promise<UsageFilterOptions> => request.get(`/usage/${tenantId}/filters`)
 

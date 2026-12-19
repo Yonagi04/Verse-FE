@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
+import { normalizePlanTier } from '@/types/tenantPlan'
 import { listAuditLogs } from '@/api/audit'
+import { message } from 'ant-design-vue'
 import { getTenantMembers } from '@/api/tenant'
 import { formatDateTime } from '@/utils/date'
 import PaginationBar from '@/components/PaginationBar.vue'
@@ -10,8 +13,17 @@ import type { LlmAuditInfo, LlmAuditListRespDTO } from '@/types/audit'
 import type { TenantMemberInfo } from '@/types/tenant'
 
 const tenantStore = useTenantStore()
+const planStore = useTenantPlanStore()
 
 const tenantId = computed(() => tenantStore.currentTenantId)
+const serverPlanLocked = ref(false)
+const auditPlanLocked = computed(() => {
+  if (serverPlanLocked.value) return true
+  if (planStore.plan?.tenantId === tenantId.value && planStore.entitlement) {
+    return planStore.entitlement.auditEnabled === false
+  }
+  return normalizePlanTier(tenantStore.currentTenant?.planTier) === 'FREE'
+})
 const data = ref<LlmAuditListRespDTO | null>(null)
 const loading = ref(false)
 const pageNum = ref(1)
@@ -22,6 +34,12 @@ const members = ref<TenantMemberInfo[]>([])
 
 const detailVisible = ref(false)
 const detailRecord = ref<LlmAuditInfo | null>(null)
+let fetchSequence = 0
+let lastRequestedKey: string | null = null
+
+function currentQueryKey(): string {
+  return `${tenantId.value ?? ''}:${planStore.planRevision}:${pageNum.value}:${pageSize.value}:${userIdFilter.value ?? ''}`
+}
 
 // 权限只来源于当前租户统一状态。
 const selectedRole = computed(() => tenantStore.currentRole)
@@ -48,22 +66,48 @@ function formatLatency(ms: number): string {
 }
 
 async function fetchLogs() {
-  if (!tenantId.value) return
+  const targetTenantId = tenantId.value
+  if (!targetTenantId || auditPlanLocked.value) {
+    fetchSequence++
+    lastRequestedKey = null
+    data.value = null
+    loading.value = false
+    return
+  }
+  const queryKey = currentQueryKey()
+  lastRequestedKey = queryKey
+  const sequence = ++fetchSequence
   loading.value = true
   try {
-    data.value = await listAuditLogs(
-      tenantId.value,
+    const resp = await listAuditLogs(
+      targetTenantId,
       pageNum.value,
       pageSize.value,
       canFilterByUser.value ? userIdFilter.value ?? undefined : undefined,
+      { silentError: true },
     )
+    if (sequence !== fetchSequence || tenantId.value !== targetTenantId) return
+    data.value = resp
+    serverPlanLocked.value = false
     if (data.value.auditList.length === 0 && pageNum.value > 1) {
       pageNum.value--
     }
-  } catch {
-    // handled by interceptor
+  } catch (error) {
+    if (sequence !== fetchSequence || tenantId.value !== targetTenantId) return
+    lastRequestedKey = null
+    const code = (error as { code?: string; response?: { data?: { code?: string } } })?.code
+      ?? (error as { response?: { data?: { code?: string } } })?.response?.data?.code
+    if (code === 'A001809') {
+      serverPlanLocked.value = true
+      data.value = null
+      return
+    }
+    const text = error instanceof Error ? error.message : '加载调用日志失败'
+    message.error(text)
   } finally {
-    loading.value = false
+    if (sequence === fetchSequence) {
+      loading.value = false
+    }
   }
 }
 
@@ -77,27 +121,73 @@ async function fetchMembers() {
   }
 }
 
-watch(tenantId, (val) => {
-  detailVisible.value = false
-  detailRecord.value = null
-  if (!val) {
-    data.value = null
-    members.value = []
-    return
-  }
-  pageNum.value = 1
-  userIdFilter.value = null
-  fetchMembers()
-  fetchLogs()
-}, { immediate: true })
+// 合并租户切换、方案升级与延迟到达的权限解锁，避免升级或切租户同 tick 发出重复请求。
+watch(
+  [tenantId, () => planStore.planRevision, auditPlanLocked],
+  ([nextTenantId, nextPlanRev, nextLocked], [prevTenantId, prevPlanRev, prevLocked] = [null, 0, true]) => {
+    if (nextTenantId !== prevTenantId) {
+      detailVisible.value = false
+      detailRecord.value = null
+      serverPlanLocked.value = false
+      lastRequestedKey = null
+      if (!nextTenantId) {
+        fetchSequence++
+        data.value = null
+        members.value = []
+        loading.value = false
+        return
+      }
+      pageNum.value = 1
+      userIdFilter.value = null
+      void fetchMembers()
+      if (!nextLocked) {
+        void fetchLogs()
+      } else {
+        fetchSequence++
+        data.value = null
+        loading.value = false
+      }
+      return
+    }
+    if (!nextTenantId) return
+    if (nextPlanRev !== prevPlanRev) {
+      serverPlanLocked.value = false
+      lastRequestedKey = null
+      if (!auditPlanLocked.value) {
+        void fetchLogs()
+      } else {
+        fetchSequence++
+        data.value = null
+        loading.value = false
+      }
+      return
+    }
+    if (nextLocked) {
+      fetchSequence++
+      lastRequestedKey = null
+      data.value = null
+      loading.value = false
+    } else if (prevLocked) {
+      void fetchLogs()
+    }
+  },
+  { immediate: true },
+)
 
 watch([pageNum, pageSize], () => {
-  if (tenantId.value) fetchLogs()
+  if (tenantId.value && !auditPlanLocked.value && lastRequestedKey !== currentQueryKey()) {
+    void fetchLogs()
+  }
 })
 
 watch(userIdFilter, () => {
-  pageNum.value = 1
-  if (tenantId.value) fetchLogs()
+  if (pageNum.value !== 1) {
+    pageNum.value = 1
+    return
+  }
+  if (tenantId.value && !auditPlanLocked.value && lastRequestedKey !== currentQueryKey()) {
+    void fetchLogs()
+  }
 })
 
 function openDetail(record: LlmAuditInfo) {
@@ -120,7 +210,20 @@ function handleRowClick(record: LlmAuditInfo) {
     </div>
 
     <!-- Has tenant -->
-    <a-card v-if="tenantId" :bordered="false">
+    <a-card v-if="tenantId && auditPlanLocked" :bordered="false">
+      <a-result
+        status="info"
+        title="当前方案不支持查看模型调用审计"
+        sub-title="全量模型调用审计（含 S3 请求/响应归档）为标准版及以上专属能力；降级期间既有审计数据会安全保留，升级后立即恢复查看。"
+      >
+        <template #extra>
+          <a-button type="primary" @click="planStore.openUpgradeModal('STANDARD')">
+            升级方案
+          </a-button>
+        </template>
+      </a-result>
+    </a-card>
+    <a-card v-else-if="tenantId" :bordered="false">
       <div class="list-toolbar">
         <a-select
           v-if="canFilterByUser"

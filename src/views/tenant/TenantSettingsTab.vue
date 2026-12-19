@@ -4,6 +4,9 @@ import { message } from 'ant-design-vue'
 import { getTenantSettings, getTenantCostStatus, getTenantCostReadiness } from '@/api/tenant'
 import { usePlaygroundStore } from '@/stores/playground'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
+import { normalizePlanTier } from '@/types/tenantPlan'
+import PlanFeatureBadge from '@/components/PlanFeatureBadge.vue'
 import type { TenantSettingsRespDTO, TenantSettingsUpdateReqDTO } from '@/types/tenant'
 
 import { useUserStore } from '@/stores/user'
@@ -41,6 +44,13 @@ interface SettingsForm {
 
 const tenantStore = useTenantStore()
 const playgroundStore = usePlaygroundStore()
+const planStore = useTenantPlanStore()
+const entitlement = computed(() => planStore.plan?.tenantId === props.tenantId ? planStore.entitlement : null)
+const fallbackNonFree = computed(() => snapshot.value?.planTier ? normalizePlanTier(snapshot.value.planTier) !== 'FREE' : true)
+const canEnableJoinApproval = computed(() => entitlement.value ? entitlement.value.joinApprovalEnabled : fallbackNonFree.value)
+const canEnableActivity = computed(() => entitlement.value ? entitlement.value.activityRecordingEnabled : fallbackNonFree.value)
+const canEnableAudit = computed(() => entitlement.value ? entitlement.value.auditEnabled : fallbackNonFree.value)
+const canEnableTenantCost = computed(() => entitlement.value ? entitlement.value.tenantCostLimitEnabled : fallbackNonFree.value)
 const loading = ref(true)
 const userStore = useUserStore()
 const costStatus = ref<TenantCostStatus | null>(null), costBaseline = ref<TenantSettingsSnapshot | null>(null)
@@ -232,6 +242,11 @@ function identityChanged() {
   if (userStore.token && props.tenantId === tenantStore.currentTenantId) void loadSettings()
 }
 watch(() => [props.tenantId, userStore.token, userStore.user?.userId, tenantStore.currentTenantId, tenantStore.currentRole], identityChanged)
+watch(() => planStore.planRevision, () => {
+  if (!dirty.value && !saving.value && props.tenantId === tenantStore.currentTenantId) {
+    void loadSettings()
+  }
+})
 const unregister = tenantStore.registerSwitchGuard(() => !saving.value && !unknown.value)
 onUnmounted(() => { epoch++; controller.abort(); save.invalidate(); unregister() })
 function visible() { if (document.visibilityState === 'visible' && !saving.value) void refreshCost() }
@@ -279,8 +294,11 @@ onMounted(() => loadSettings())
       <a-card v-if="isTeam" class="settings-section" title="成员与加入">
         <template #extra><span class="section-desc">设置新成员加入当前租户时的处理方式。</span></template>
         <a-radio-group v-model:value="form.joinApprovalMode" :disabled="!editable" class="approval-options">
-          <a-radio :value="1">
-            <span class="option-title">需要管理员审批</span>
+          <a-radio :value="1" :disabled="!editable || (!canEnableJoinApproval && snapshot.joinApprovalMode !== 1)">
+            <span class="option-title">
+              需要管理员审批
+              <PlanFeatureBadge v-if="!canEnableJoinApproval" tier="STANDARD" />
+            </span>
             <span class="option-desc">新成员提交申请后，由超级管理员或管理员确认通过。</span>
           </a-radio>
           <a-radio :value="0">
@@ -293,13 +311,22 @@ onMounted(() => loadSettings())
       <a-card class="settings-section activity-settings" title="租户动态">
         <div class="setting-row compact-row">
           <div>
-            <div class="setting-title">记录租户动态</div>
+            <div class="setting-title">
+              记录租户动态
+              <PlanFeatureBadge v-if="!canEnableActivity" tier="STANDARD" />
+            </div>
             <div class="setting-desc">
               开启后会记录租户设置、成员和模型服务等关键变更；关闭后不再产生新动态，
               历史记录仍会保留，但重新开启前无法查看。
+              <template v-if="entitlement && canEnableActivity">
+                当前方案保留近 {{ entitlement.activityRetentionDays }} 天动态记录。
+              </template>
+            </div>
+            <div v-if="snapshot.activityRecordingEnabled && snapshot.effectiveActivityRecordingEnabled === false" class="setting-soft-lock">
+              当前方案已降级，原动态开关已保留但暂时不生效且不可查看，升级至标准版后自动恢复。
             </div>
           </div>
-          <a-switch v-model:checked="form.activityRecordingEnabled" :disabled="!editable" />
+          <a-switch v-model:checked="form.activityRecordingEnabled" :disabled="!editable || (!canEnableActivity && !form.activityRecordingEnabled)" />
         </div>
       </a-card>
 
@@ -310,7 +337,10 @@ onMounted(() => loadSettings())
             <div class="setting-desc">
               开启后，租户成员可使用 Playground 直接调用当前租户的 LLM 服务，产生的 Token 用量将计入租户消耗。
             </div>
-            <div class="setting-desc">平台固定限额：每模型 6 RPM / 120 RPH。</div>
+            <div class="setting-desc">
+              当前方案限额：每模型 {{ entitlement?.playgroundRpm ?? 6 }} RPM / {{ entitlement?.playgroundRph ?? 120 }} RPH ·
+              最多 {{ entitlement?.playgroundMaxLanes ?? 1 }} 栏并行对比 · 每人 {{ entitlement?.playgroundMaxPresetsPerMember ?? 3 }} 个预设。
+            </div>
           </div>
           <a-switch v-model:checked="form.playgroundEnabled" :disabled="!editable" />
         </div>
@@ -320,15 +350,28 @@ onMounted(() => loadSettings())
         <template #extra><span class="section-desc">统一管理模型调用审计、速率限制与租户成本。</span></template>
         <div class="setting-row">
           <div>
-            <div class="setting-title">模型调用审计</div>
-            <div class="setting-desc">记录模型输入、输出和关键元数据，用于安全审查和问题追踪。</div>
+            <div class="setting-title">
+              模型调用审计
+              <PlanFeatureBadge v-if="!canEnableAudit" tier="STANDARD" />
+            </div>
+            <div class="setting-desc">
+              记录模型输入、输出和关键元数据，用于安全审查和问题追踪。
+              <template v-if="entitlement && canEnableAudit">
+                当前方案保留近 {{ entitlement.auditRetentionDays }} 天全量审计。
+              </template>
+            </div>
+            <div v-if="snapshot.auditEnabled && snapshot.effectiveAuditEnabled === false" class="setting-soft-lock">
+              当前方案已降级，原审计开关已保留但暂时不生效且不可查看，升级至标准版后自动恢复。
+            </div>
           </div>
-          <a-switch v-model:checked="form.auditEnabled" :disabled="!editable" />
+          <a-switch v-model:checked="form.auditEnabled" :disabled="!editable || (!canEnableAudit && !form.auditEnabled)" />
         </div>
         <div class="setting-row">
           <div>
             <div class="setting-title">租户 RPM</div>
-            <div class="setting-desc">限制每分钟最大请求数；关闭时不设置租户级上限。</div>
+            <div class="setting-desc">
+              限制每分钟最大请求数；关闭时不设置自定义上限（受当前方案硬顶 {{ (snapshot.maxRpmCap ?? entitlement?.maxRpm ?? 60).toLocaleString('zh-CN') }} RPM 约束）。
+            </div>
           </div>
           <div class="limit-control">
             <a-switch v-model:checked="form.rpmEnabled" :disabled="!editable" />
@@ -347,7 +390,9 @@ onMounted(() => loadSettings())
         <div class="setting-row">
           <div>
             <div class="setting-title">租户 TPM</div>
-            <div class="setting-desc">限制每分钟最大 Token 数；关闭时不设置租户级上限。</div>
+            <div class="setting-desc">
+              限制每分钟最大 Token 数；关闭时不设置自定义上限（受当前方案硬顶 {{ (snapshot.maxTpmCap ?? entitlement?.maxTpm ?? 100000).toLocaleString('zh-CN') }} TPM 约束）。
+            </div>
           </div>
           <div class="limit-control">
             <a-switch v-model:checked="form.tpmEnabled" :disabled="!editable" />
@@ -364,7 +409,17 @@ onMounted(() => loadSettings())
           </div>
         </div>
         <section class="model-call-cost" aria-label="租户调用成本">
-          <TenantCostBudgetSection v-if="costEditable" v-model="costDraft" v-model:warning="warningDraft" :disabled="locked" :availability="costStatus?.visibility === 'FULL' ? costStatus.availability : undefined" :readiness="readiness" />
+          <TenantCostBudgetSection
+            v-if="costEditable"
+            v-model="costDraft"
+            v-model:warning="warningDraft"
+            :disabled="locked"
+            :availability="costStatus?.visibility === 'FULL' ? costStatus.availability : undefined"
+            :readiness="readiness"
+            :plan-locked="!canEnableTenantCost"
+            :allowed-periods="entitlement?.allowedTenantCostPeriods"
+            :allowed-channels="entitlement?.allowedAlertChannels"
+          />
           <a-alert v-else-if="baseEditable" type="warning" message="未取得同版本成本配置，成本区不可编辑；可单独保存基础设置或重新载入。" />
           <TenantCostBudgetStatus :status="costStatus" :failed="costFailed" @refresh="refreshCost" />
         </section>
@@ -467,8 +522,17 @@ onMounted(() => loadSettings())
 
 .option-title,
 .setting-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: $color-text-primary;
   font-weight: 500;
+}
+
+.setting-soft-lock {
+  margin-top: 6px;
+  color: $color-warning;
+  font-size: $font-size-caption;
 }
 
 .option-desc,

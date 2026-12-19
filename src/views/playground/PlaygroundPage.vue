@@ -7,6 +7,7 @@ import { costFailureDescription } from '@/utils/playgroundCostError'
 import { COST_STATE_LABELS } from '@/utils/llmCostBudget'
 import { useWorkbench } from '@/hooks/usePlaygroundWorkbench'
 import { useUserStore } from '@/stores/user'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 import * as api from '@/api/playgroundWorkbench'
 import type { Attempt, WorkbenchConfig, WorkbenchResource } from '@/types/playgroundWorkbench'
 import { copyWorkbenchText } from '@/utils/playgroundExport'
@@ -29,6 +30,8 @@ const exportOpen = ref(false), exportInitial = ref<Attempt>(), presetOpen = ref(
 const legacyOpen = ref(false), legacyId = ref(''), renameOpen = ref(false), renameValue = ref(''), renameResource = ref<WorkbenchResource>()
 let identity = 0
 const userStore = useUserStore()
+const planStore = useTenantPlanStore()
+const maxPlanLanes = computed(() => planStore.entitlement?.playgroundMaxLanes ?? 3)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch([tenant, () => userStore.user?.userId], () => { identity++; modelOpen.value = exportOpen.value = presetOpen.value = legacyOpen.value = renameOpen.value = configOpen.value = libraryOpen.value = false; keyword.value = ''; configIndex.value = 0; clearTimeout(searchTimer) })
 watch(keyword, value => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { void refreshLists(value) }, 250) })
@@ -60,7 +63,7 @@ async function chooseModel(serviceId: string) {
   const sourceLaneId = next.lanes[modelIndex.value]?.laneId
   // 添加和替换共享选择窗口；选定模型后再修改栏位，取消不会产生空栏。
   if (modelIndex.value === next.lanes.length) {
-    if (next.lanes.length >= 3) return
+    if (next.lanes.length >= maxPlanLanes.value) return
     const added = lane(serviceId)
     if (next.synced) added.config = { ...next.lanes[0]?.config }
     next.lanes.push(added)
@@ -69,7 +72,16 @@ async function chooseModel(serviceId: string) {
   modelOpen.value = false
   await topology(next, sourceLaneId)
 }
-function addLane() { if (!busy.value && config.value.lanes.length < 3) selectModel(config.value.lanes.length) }
+function addLane() {
+  if (busy.value) return
+  if (config.value.lanes.length >= maxPlanLanes.value) {
+    if (maxPlanLanes.value < 3) {
+      planStore.openUpgradeModal(maxPlanLanes.value === 1 ? 'STANDARD' : 'PREMIUM')
+    }
+    return
+  }
+  selectModel(config.value.lanes.length)
+}
 function toggleLibrary() {
   if (window.matchMedia('(max-width: 1200px)').matches) libraryOpen.value = !libraryOpen.value
   else libraryCollapsed.value = !libraryCollapsed.value

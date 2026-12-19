@@ -8,6 +8,7 @@ import { useTenantStore } from '@/stores/tenant'
 import TenantFormModal from './TenantFormModal.vue'
 import TenantJoinModal from './TenantJoinModal.vue'
 import { formatDate } from '@/utils/date'
+import { PLAN_TIER_LABELS, normalizePlanTier } from '@/types/tenantPlan'
 import type { TenantInfoListRespDTO, TenantOverviewBatch, TenantOverviewItem } from '@/types/tenant'
 
 const router = useRouter()
@@ -59,6 +60,17 @@ function recentTime(tenant: TenantInfoListRespDTO) {
   return tenant.lastAccessedAt ? (Date.parse(tenant.lastAccessedAt) || 0) : 0
 }
 
+function planTagLabel(tier?: string | null) {
+  return PLAN_TIER_LABELS[normalizePlanTier(tier)]
+}
+
+function planTagColor(tier?: string | null) {
+  const normalized = normalizePlanTier(tier)
+  if (normalized === 'PREMIUM') return 'gold'
+  if (normalized === 'STANDARD') return 'geekblue'
+  return 'default'
+}
+
 // 置顶始终优先，其余按用户选择的顺序排列。
 const filteredTenants = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
@@ -82,7 +94,7 @@ const filteredTenants = computed(() => {
 })
 
 const columns = [
-  { title: '租户名称', dataIndex: 'name', key: 'name', width: 280 },
+  { title: '租户名称', dataIndex: 'name', key: 'name', width: 330 },
   { title: '类型', dataIndex: 'type', key: 'type' },
   { title: '我的角色', dataIndex: 'role', key: 'role' },
   { title: '成员 / 服务', key: 'counts', width: 125 },
@@ -271,7 +283,7 @@ async function togglePin(record: TenantInfoListRespDTO) {
         :loading="loading"
         row-key="tenantId"
         :pagination="false"
-        :scroll="{ x: 1320 }"
+        :scroll="{ x: 1370 }"
       >
         <template #bodyCell="{ column, record }">
           <!-- 租户名称 - 可点击链接 -->
@@ -298,6 +310,9 @@ async function togglePin(record: TenantInfoListRespDTO) {
                   </button>
                 </div>
                 <a-tag v-if="record.current" color="green" class="current-tag">当前</a-tag>
+                <a-tag :color="planTagColor(record.planTier)" class="plan-tag">
+                  {{ planTagLabel(record.planTier) }}
+                </a-tag>
               </div>
             </div>
           </template>
@@ -472,7 +487,8 @@ async function togglePin(record: TenantInfoListRespDTO) {
   }
 }
 
-.current-tag { flex: none; margin: 0 0 0 2px; }
+.current-tag,
+.plan-tag { flex: none; margin: 0 0 0 2px; }
 
 .overview-summary {
   display: grid;

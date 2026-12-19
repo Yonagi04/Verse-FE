@@ -1,7 +1,9 @@
 import { computed, ref, watch } from 'vue'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 import { usePermissionStore } from '@/stores/permission'
 import { usePlaygroundStore } from '@/stores/playground'
+import { normalizePlanTier } from '@/types/tenantPlan'
 import { PERMISSIONS } from '@/utils/constants'
 import { getLlmCount, listLlmServices } from '@/api/llmService'
 import { listApiKeys } from '@/api/apikey'
@@ -15,7 +17,7 @@ import {
   listTenantActivities,
 } from '@/api/tenant'
 import { searchSkills } from '@/api/skill'
-import { isTenantActivityDisabledError } from '@/utils/tenantActivity'
+import { isTenantActivityDisabledError, isTenantActivityPlanLockedError } from '@/utils/tenantActivity'
 import {
   buildDateRangeIso,
   buildOnboardingSteps,
@@ -33,11 +35,31 @@ import type { LlmServiceInfo } from '@/types/llmService'
 
 export function useWorkbenchData() {
   const tenantStore = useTenantStore()
+  const planStore = useTenantPlanStore()
   const permissionStore = usePermissionStore()
   const playgroundStore = usePlaygroundStore()
 
   const activeTenantId = computed(() => tenantStore.currentTenantId)
   const currentTenant = computed(() => tenantStore.currentTenant)
+  const currentPlanMatches = computed(() => planStore.plan?.tenantId === activeTenantId.value)
+  const isAuditPlanAllowed = computed(() => {
+    if (currentPlanMatches.value && planStore.entitlement) {
+      return planStore.entitlement.auditEnabled
+    }
+    return normalizePlanTier(currentTenant.value?.planTier) !== 'FREE'
+  })
+  const isActivityPlanAllowed = computed(() => {
+    if (currentPlanMatches.value && planStore.entitlement) {
+      return planStore.entitlement.activityRecordingEnabled
+    }
+    return normalizePlanTier(currentTenant.value?.planTier) !== 'FREE'
+  })
+  const is30dTrendAllowed = computed(() => {
+    if (currentPlanMatches.value && planStore.entitlement) {
+      return planStore.entitlement.usageMaxRangeDays >= 30
+    }
+    return normalizePlanTier(currentTenant.value?.planTier) !== 'FREE'
+  })
   const canManageLlm = computed(() => permissionStore.hasPermission(PERMISSIONS.TENANT_LLM_REGISTER))
   const canReadAllUsage = computed(() => permissionStore.hasPermission(PERMISSIONS.TENANT_TOKENS_READ_ALL))
   const canReviewJoinRequests = computed(
@@ -89,6 +111,10 @@ export function useWorkbenchData() {
   let loadSequence = 0
   let breakdownSequence = 0
   let trend30dSequence = 0
+  let logsSequence = 0
+  let activitiesSequence = 0
+  let logsLoadedTenantId: string | null = null
+  let activitiesLoadedTenantId: string | null = null
 
   const visibleAnnouncements = computed(() =>
     announcements.value.filter((a) => !dismissedAnnouncementIds.value.includes(a.notificationId)),
@@ -174,9 +200,57 @@ export function useWorkbenchData() {
     }
   }
 
+  async function fetchRecentLogs(tenantId: string) {
+    const seq = ++logsSequence
+    logsLoadedTenantId = tenantId
+    logsLoading.value = true
+    try {
+      const val = await listAuditLogs(tenantId, 1, 5, undefined, { silentError: true })
+      if (seq === logsSequence && activeTenantId.value === tenantId) {
+        recentLogs.value = val.auditList ?? []
+        auditLogTotal.value = val.total ?? 0
+      }
+    } catch {
+      if (seq === logsSequence && activeTenantId.value === tenantId) {
+        recentLogs.value = []
+        auditLogTotal.value = null
+      }
+    } finally {
+      if (seq === logsSequence && activeTenantId.value === tenantId) {
+        logsLoading.value = false
+      }
+    }
+  }
+
+  async function fetchRecentActivities(tenantId: string) {
+    const seq = ++activitiesSequence
+    activitiesLoadedTenantId = tenantId
+    activitiesLoading.value = true
+    activitiesDisabled.value = false
+    try {
+      const val = await listTenantActivities(tenantId, { limit: 5 }, { silentError: true })
+      if (seq === activitiesSequence && activeTenantId.value === tenantId) {
+        activities.value = val.items ?? []
+      }
+    } catch (err) {
+      if (seq === activitiesSequence && activeTenantId.value === tenantId) {
+        activities.value = []
+        activitiesDisabled.value = isTenantActivityDisabledError(err) && !isTenantActivityPlanLockedError(err)
+      }
+    } finally {
+      if (seq === activitiesSequence && activeTenantId.value === tenantId) {
+        activitiesLoading.value = false
+      }
+    }
+  }
+
   async function loadAll() {
     const tenantId = activeTenantId.value
     const seq = ++loadSequence
+    logsSequence++
+    activitiesSequence++
+    logsLoadedTenantId = null
+    activitiesLoadedTenantId = null
     dismissedAnnouncementIds.value = []
     trend30dPoints.value = []
 
@@ -188,11 +262,14 @@ export function useWorkbenchData() {
       breakdown.value = null
       recentLogs.value = []
       auditLogTotal.value = null
+      logsLoading.value = false
       hasPlaygroundHistory.value = false
       costStatus.value = null
       announcements.value = []
       unreviewedJoinCount.value = 0
       activities.value = []
+      activitiesLoading.value = false
+      activitiesDisabled.value = false
       return
     }
 
@@ -200,11 +277,12 @@ export function useWorkbenchData() {
     if (!canReadAllUsage.value && breakdownDim.value === 'member') {
       breakdownDim.value = 'model'
     }
+    if (!is30dTrendAllowed.value && trendRange.value === '30d') {
+      trendRange.value = '7d'
+    }
 
     usageLoading.value = true
-    logsLoading.value = true
     costLoading.value = true
-    activitiesLoading.value = true
     activitiesDisabled.value = false
 
     const isStale = () => seq !== loadSequence || activeTenantId.value !== tenantId
@@ -237,33 +315,23 @@ export function useWorkbenchData() {
         .then((val) => { if (!isStale()) announcements.value = val.records ?? [] })
         .catch(() => { if (!isStale()) announcements.value = [] }),
 
-      listAuditLogs(tenantId, 1, 5)
-        .then((val) => {
-          if (!isStale()) {
-            recentLogs.value = val.auditList ?? []
-            auditLogTotal.value = val.total ?? 0
-          }
-        })
-        .catch(() => {
-          if (!isStale()) {
-            recentLogs.value = []
-            auditLogTotal.value = null
-          }
-        })
-        .finally(() => { if (!isStale()) logsLoading.value = false }),
-
-      listTenantActivities(tenantId, { limit: 5 })
-        .then((val) => { if (!isStale()) activities.value = val.items ?? [] })
-        .catch((err) => {
-          if (!isStale()) {
-            activities.value = []
-            activitiesDisabled.value = isTenantActivityDisabledError(err)
-          }
-        })
-        .finally(() => { if (!isStale()) activitiesLoading.value = false }),
-
       fetchBreakdown(tenantId, breakdownDim.value),
     ]
+
+    if (isAuditPlanAllowed.value) {
+      tasks.push(fetchRecentLogs(tenantId))
+    } else {
+      recentLogs.value = []
+      auditLogTotal.value = 0
+      logsLoading.value = false
+    }
+
+    if (isActivityPlanAllowed.value) {
+      tasks.push(fetchRecentActivities(tenantId))
+    } else {
+      activities.value = []
+      activitiesLoading.value = false
+    }
 
     if (canReviewJoinRequests.value) {
       tasks.push(
@@ -332,13 +400,49 @@ export function useWorkbenchData() {
     },
   )
 
-  watch(activeTenantId, () => {
-    void loadAll()
+  // 合并租户切换、方案升级与延迟到达的权益变更，避免同 tick 重复触发日志/动态请求。
+  watch(
+    [activeTenantId, () => planStore.planRevision, isAuditPlanAllowed, isActivityPlanAllowed],
+    ([nextTenantId, nextPlanRev, nextAudit, nextActivity], [prevTenantId, prevPlanRev]) => {
+      if (nextTenantId !== prevTenantId || nextPlanRev !== prevPlanRev) {
+        if (nextTenantId || nextTenantId !== prevTenantId) {
+          void loadAll()
+        }
+        return
+      }
+      if (!nextAudit) {
+        logsSequence++
+        logsLoadedTenantId = null
+        logsLoading.value = false
+        recentLogs.value = []
+        auditLogTotal.value = 0
+      } else if (nextTenantId && logsLoadedTenantId !== nextTenantId) {
+        void fetchRecentLogs(nextTenantId)
+      }
+      if (!nextActivity) {
+        activitiesSequence++
+        activitiesLoadedTenantId = null
+        activitiesLoading.value = false
+        activitiesDisabled.value = false
+        activities.value = []
+      } else if (nextTenantId && activitiesLoadedTenantId !== nextTenantId) {
+        void fetchRecentActivities(nextTenantId)
+      }
+    },
+  )
+
+  watch(is30dTrendAllowed, (allowed) => {
+    if (!allowed && trendRange.value === '30d') {
+      trendRange.value = '7d'
+    }
   })
 
   return {
     activeTenantId,
     currentTenant,
+    isAuditPlanAllowed,
+    isActivityPlanAllowed,
+    is30dTrendAllowed,
     canManageLlm,
     canReadAllUsage,
     canReviewJoinRequests,

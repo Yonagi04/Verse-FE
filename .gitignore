@@ -10,6 +10,8 @@ __pycache__/
 .env.*.local
 docs/
 prototype/
+prototypes/
+*.tsbuildinfo
 openspec/
 .claude/
 .agents/

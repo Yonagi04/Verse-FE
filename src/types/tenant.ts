@@ -1,4 +1,5 @@
 import type { Role, TenantType } from './user'
+import type { TenantPlanTier } from './tenantPlan'
 
 export interface TenantCreateReqDTO {
   name: string
@@ -14,6 +15,7 @@ export interface TenantInfoRespDTO {
   bannerUrl: string | null
   role: Role
   memberCount: number
+  planTier?: TenantPlanTier
 }
 
 export interface TenantMediaUploadRespDTO {
@@ -30,6 +32,7 @@ export interface TenantInfoListRespDTO {
   lastAccessedAt: string
   favorite: boolean
   pinned: boolean
+  planTier?: TenantPlanTier
 }
 
 export interface TenantOverviewUsage {
@@ -73,6 +76,7 @@ export interface TenantPreference {
   tenantId: string
   favorite: boolean
   pinned: boolean
+  planTier?: TenantPlanTier
 }
 
 export interface TenantUpdateReqDTO {
@@ -94,6 +98,11 @@ export interface TenantSettingsRespDTO {
   rateLimitTpm: number | null
   role: Role
   editable: boolean
+  planTier?: TenantPlanTier
+  maxRpmCap?: number
+  maxTpmCap?: number
+  effectiveAuditEnabled?: boolean
+  effectiveActivityRecordingEnabled?: boolean
 }
 
 export interface TenantSettingsUpdateReqDTO {
@@ -112,6 +121,7 @@ export interface TenantSwitchRespDTO {
   name: string
   type: TenantType
   role: Role
+  planTier?: TenantPlanTier
 }
 
 // 关闭租户 — 准备阶段响应

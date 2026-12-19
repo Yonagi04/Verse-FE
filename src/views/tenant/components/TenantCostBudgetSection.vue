@@ -3,7 +3,17 @@ import type { CostLimitDraft, CostWarningConfig } from '@/types/costBudget'
 import type { CostNotificationReadiness } from '@/types/llmCostBudget'
 import CostLimitFields from '@/components/cost-budget/CostLimitFields.vue'
 import CostWarningFields from '@/components/cost-budget/CostWarningFields.vue'
-defineProps<{ modelValue: CostLimitDraft; warning: CostWarningConfig; disabled?: boolean; availability?: string; readiness: CostNotificationReadiness | null }>()
+import PlanFeatureBadge from '@/components/PlanFeatureBadge.vue'
+defineProps<{
+  modelValue: CostLimitDraft
+  warning: CostWarningConfig
+  disabled?: boolean
+  availability?: string
+  readiness: CostNotificationReadiness | null
+  planLocked?: boolean
+  allowedPeriods?: ('DAY' | 'WEEK' | 'MONTH')[]
+  allowedChannels?: ('IN_APP' | 'EMAIL' | 'SMS')[]
+}>()
 const emit = defineEmits<{ 'update:modelValue': [value: CostLimitDraft]; 'update:warning': [value: CostWarningConfig] }>()
 </script>
 <template>
@@ -11,16 +21,22 @@ const emit = defineEmits<{ 'update:modelValue': [value: CostLimitDraft]; 'update
     <div class="budget-block">
       <div class="section-heading">
         <div>
-          <h3>租户调用成本限额</h3>
+          <h3 class="heading-with-badge">
+            <span>租户调用成本限额</span>
+            <PlanFeatureBadge v-if="planLocked" tier="STANDARD" />
+          </h3>
           <p class="hint">预算消耗：API + PlayGround · 覆盖整个租户的全部模型</p>
+          <p v-if="planLocked && modelValue.enabled" class="soft-lock-hint">
+            当前方案已降级，原租户成本限额配置已保留但暂时不生效，升级至标准版后自动恢复。
+          </p>
         </div>
         <a-switch :checked="modelValue.enabled" aria-label="开启租户成本限额"
-          :disabled="disabled || (!modelValue.enabled && availability !== 'READY')"
+          :disabled="disabled || (planLocked && !modelValue.enabled) || (!modelValue.enabled && availability !== 'READY')"
           @update:checked="emit('update:modelValue', { ...modelValue, enabled: $event })" />
       </div>
-      <a-alert v-if="availability !== 'READY'" type="warning" message="消费数据暂不可用，不能开启或修改生效金额；已有预算和预警仍可关闭。" show-icon />
-      <CostLimitFields v-if="modelValue.enabled" :model-value="modelValue" :disabled="disabled || availability !== 'READY'" @update:model-value="emit('update:modelValue', $event)" />
-      <aside class="example">
+      <a-alert v-if="!planLocked && availability !== 'READY'" type="warning" message="消费数据暂不可用，不能开启或修改生效金额；已有预算和预警仍可关闭。" show-icon />
+      <CostLimitFields v-if="modelValue.enabled" :model-value="modelValue" :disabled="disabled || planLocked || availability !== 'READY'" :allowed-periods="allowedPeriods" @update:model-value="emit('update:modelValue', $event)" />
+      <aside v-if="!planLocked" class="example">
         <span class="example-title">限额示例</span>
         <p>租户日限额设为 10 元，全部模型的 API 与 PlayGround 可计算费用合计达到 10 元后，当日所有新模型调用都会受限。</p>
         <p>次日 00:00 重置日周期，周、月限额独立生效。时间均为 GMT+8，已开始的调用可能继续产生费用。</p>
@@ -30,15 +46,18 @@ const emit = defineEmits<{ 'update:modelValue': [value: CostLimitDraft]; 'update
     <div class="budget-block warning-block">
       <div class="section-heading">
         <div>
-          <h3>成本预警</h3>
+          <h3 class="heading-with-badge">
+            <span>成本预警</span>
+            <PlanFeatureBadge v-if="planLocked" tier="STANDARD" />
+          </h3>
           <p class="hint">在达到限额前通过所选渠道提醒，预警不会阻断调用。</p>
         </div>
         <a-switch :checked="warning.enabled" aria-label="开启租户成本预警"
-          :disabled="disabled || (!modelValue.enabled && !warning.enabled)"
+          :disabled="disabled || (planLocked && !warning.enabled) || (!modelValue.enabled && !warning.enabled)"
           @update:checked="emit('update:warning', { ...warning, enabled: $event })" />
       </div>
-      <CostWarningFields v-if="warning.enabled && modelValue.enabled" :model-value="warning" :disabled="disabled" @update:model-value="emit('update:warning', $event)" />
-      <p v-if="!modelValue.enabled" class="hint">限额与预警草稿已保留，当前不生效；关闭不代表所有模型均可调用。</p>
+      <CostWarningFields v-if="warning.enabled && modelValue.enabled" :model-value="warning" :disabled="disabled || planLocked" :allowed-channels="allowedChannels" @update:model-value="emit('update:warning', $event)" />
+      <p v-if="!planLocked && !modelValue.enabled" class="hint">限额与预警草稿已保留，当前不生效；关闭不代表所有模型均可调用。</p>
     </div>
 
     <aside class="notification-info">
@@ -59,6 +78,8 @@ const emit = defineEmits<{ 'update:modelValue': [value: CostLimitDraft]; 'update
 .section-heading > div { min-width: 0; }
 .section-heading :deep(.ant-switch) { flex-shrink: 0; margin-top: 2px; }
 h3, h4 { margin: 0; color: $color-text-primary; font-size: $font-size-body; font-weight: 600; line-height: 1.6; }
+.heading-with-badge { display: inline-flex; align-items: center; gap: 8px; }
+.soft-lock-hint { margin-top: 6px; color: $color-warning; font-size: $font-size-caption; line-height: 1.55; }
 p { margin: 0; }
 .hint { color: $color-text-secondary; font-size: $font-size-caption; line-height: 1.85; }
 .section-heading .hint { margin-top: 6px; }

@@ -12,6 +12,8 @@ vi.mock('@/api/tenant', () => ({ getTenantSettings: mocks.settings, getTenantCos
 vi.mock('@/stores/tenant', () => ({ useTenantStore: () => reactive(mocks.tenant) }))
 vi.mock('@/stores/user', () => ({ useUserStore: () => reactive(mocks.user) }))
 vi.mock('@/stores/playground', () => ({ usePlaygroundStore: () => ({ refresh: vi.fn().mockResolvedValue({}) }) }))
+vi.mock('@/stores/tenantPlan', () => ({ useTenantPlanStore: () => reactive({ plan: null, entitlement: null, planRevision: 0, openUpgradeModal: vi.fn() }) }))
+vi.mock('@/components/PlanFeatureBadge.vue', () => ({ default: { inheritAttrs: false, setup() { return () => h('plan-badge') } } }))
 vi.mock('ant-design-vue', () => ({ message: { success: mocks.success, warning: mocks.warning, error: mocks.error } }))
 vi.mock('@/views/tenant/components/TenantCostBudgetSection.vue', () => ({ default: { inheritAttrs: false, setup(_: unknown, { attrs }: { attrs: Record<string,unknown> }) { return () => h('budget-section',attrs) } } }))
 vi.mock('@/views/tenant/components/TenantCostBudgetStatus.vue', () => ({ default: { inheritAttrs: false, setup(_: unknown, { attrs }: { attrs: Record<string,unknown> }) { return () => h('budget-status',attrs) } } }))

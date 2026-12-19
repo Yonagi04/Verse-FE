@@ -2,6 +2,7 @@ import { formatBudgetDateTime } from './date'
 import type { TenantActivityDetails, TenantActivityItemRespDTO } from '@/types/tenant'
 
 export const TENANT_ACTIVITY_DISABLED_CODE = 'B000339'
+export const TENANT_PLAN_FEATURE_LOCKED_CODE = 'A001809'
 
 export type TenantActivityIcon = 'setting' | 'member' | 'invite' | 'service' | 'default'
 
@@ -18,6 +19,8 @@ const actionByType: Record<string, string> = {
   ACTIVITY_RECORDING_DISABLED: '关闭了租户动态记录',
   TENANT_SETTINGS_UPDATED: '更新了租户设置',
   TENANT_PROFILE_UPDATED: '更新了租户资料',
+  TENANT_PLAN_UPGRADED: '升级了租户方案',
+  TENANT_PLAN_RENEWED: '续费了租户方案',
   TENANT_DISABLED: '停用了租户',
   MEMBER_JOINED: '加入了租户',
   MEMBER_LEFT: '离开了租户',
@@ -91,6 +94,16 @@ export function isTenantActivityDisabledError(error: unknown): boolean {
     || candidate.response?.data?.code === TENANT_ACTIVITY_DISABLED_CODE
 }
 
+export function isTenantActivityPlanLockedError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false
+  const candidate = error as {
+    code?: string
+    response?: { data?: { code?: string } }
+  }
+  return candidate.code === TENANT_PLAN_FEATURE_LOCKED_CODE
+    || candidate.response?.data?.code === TENANT_PLAN_FEATURE_LOCKED_CODE
+}
+
 function formatDetails(details: TenantActivityDetails): string | null {
   const parts: string[] = []
   if (typeof details.period === 'string') parts.push(`周期：${({ DAY: '日', WEEK: '周', MONTH: '月' } as Record<string, string>)[details.period] || details.period}`)
@@ -109,6 +122,18 @@ function formatDetails(details: TenantActivityDetails): string | null {
   if (typeof details.provider === 'string') parts.push(`提供商：${details.provider}`)
   if (typeof details.modelName === 'string') parts.push(`模型：${details.modelName}`)
   if (details.credentialChanged === true) parts.push('已更新访问凭据')
+  if (typeof details.oldPlan === 'string' && typeof details.newPlan === 'string') {
+    const planLabels: Record<string, string> = { FREE: '免费版', STANDARD: '标准版', PREMIUM: '尊享版' }
+    parts.push(`方案：${planLabels[details.oldPlan] ?? details.oldPlan} → ${planLabels[details.newPlan] ?? details.newPlan}`)
+  } else if (typeof details.plan === 'string') {
+    const planLabels: Record<string, string> = { FREE: '免费版', STANDARD: '标准版', PREMIUM: '尊享版' }
+    parts.push(`方案：${planLabels[details.plan] ?? details.plan}`)
+  }
+  if (typeof details.billingCycle === 'string') {
+    parts.push(`计费周期：${details.billingCycle === 'YEARLY' ? '按年' : '按月'}`)
+  }
+  if (typeof details.orderNo === 'string') parts.push(`订单号：${details.orderNo}`)
+  if (typeof details.planExpireAt === 'string') parts.push(`到期至：${details.planExpireAt.replace('T', ' ').slice(0, 16)}`)
   if (typeof details.status === 'string') parts.push(`状态：${details.status}`)
   if (typeof details.expiresAt === 'string') parts.push(`有效期至：${details.expiresAt}`)
   return parts.length > 0 ? parts.join('；') : null

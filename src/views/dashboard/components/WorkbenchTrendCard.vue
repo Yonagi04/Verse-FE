@@ -12,12 +12,15 @@ import { formatWorkbenchYuan, type WorkbenchTrendMetric, type WorkbenchTrendRang
 
 use([CanvasRenderer, LineChart, GridComponent, LegendComponent, TooltipComponent])
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   points: UsagePoint[]
   range: WorkbenchTrendRange
   loading?: boolean
   dataDelayMinutes?: number
-}>()
+  allow30d?: boolean
+}>(), {
+  allow30d: true,
+})
 
 const emit = defineEmits<{
   'update:range': [value: WorkbenchTrendRange]
@@ -148,7 +151,7 @@ const option = computed(() => {
           >
             <a-radio-button value="24h">24 小时</a-radio-button>
             <a-radio-button value="7d">近 7 天</a-radio-button>
-            <a-radio-button value="30d">近 30 天</a-radio-button>
+            <a-radio-button v-if="allow30d" value="30d">近 30 天</a-radio-button>
           </a-radio-group>
         </div>
       </div>
