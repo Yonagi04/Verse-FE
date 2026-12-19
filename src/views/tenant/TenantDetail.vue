@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
-import { CameraOutlined, CheckCircleFilled, KeyOutlined, PlusOutlined, RocketOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons-vue'
+import { CameraOutlined, CheckCircleFilled, CrownOutlined, KeyOutlined, PlusOutlined, RocketOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons-vue'
 import { getTenantOverview, selectTenantBannerPreset, uploadTenantBanner, uploadTenantLogo } from '@/api/tenant'
 import { listLlmServices } from '@/api/llmService'
 import { getUsageOverview } from '@/api/usage'
@@ -453,12 +453,14 @@ async function handleLeaveDone() {
 
             <div class="tenant-actions">
               <a-button
-                v-if="isCurrentTenant && planStore.showUpgradeEntry"
+                v-if="isCurrentTenant && planStore.showPlanManagementEntry"
                 type="primary"
                 ghost
                 @click="planStore.openUpgradeModal()"
               >
-                <RocketOutlined /> 升级方案
+                <CrownOutlined v-if="planStore.isHighestTier" />
+                <RocketOutlined v-else />
+                {{ planStore.isHighestTier ? '管理订阅' : '升级方案' }}
               </a-button>
               <a-button v-if="isCurrentTenant" type="primary" @click="router.push('/dashboard')">
                 进入工作台
@@ -606,13 +608,13 @@ async function handleLeaveDone() {
                       <strong class="plan-fact-value">
                         <span>{{ resolvedPlanLabel }}</span>
                         <a-button
-                          v-if="isCurrentTenant && planStore.showUpgradeEntry"
+                          v-if="isCurrentTenant && planStore.showPlanManagementEntry"
                           type="link"
                           size="small"
                           style="padding: 0; height: auto"
                           @click="planStore.openUpgradeModal()"
                         >
-                          升级方案
+                          {{ planStore.isHighestTier ? '管理订阅' : '升级方案' }}
                         </a-button>
                       </strong>
                     </div>

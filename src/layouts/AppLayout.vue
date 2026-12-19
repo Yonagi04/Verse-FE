@@ -19,6 +19,7 @@ import UpgradePlanModal from '@/components/UpgradePlanModal.vue'
 import { useTenantStore } from '@/stores/tenant'
 import { useTenantPlanStore } from '@/stores/tenantPlan'
 import { registerTenantContextRecovery } from '@/utils/tenantContextRecovery'
+import { resolveHeaderPlanEntry } from '@/utils/tenantPlanEntry'
 import { message } from 'ant-design-vue'
 
 const themeStore = useThemeStore()
@@ -32,6 +33,10 @@ const isNarrow = ref(false)
 const mobileDrawerOpen = ref(false)
 const dismissedPlanCardKeys = ref<Record<string, boolean>>({})
 const { connect, disconnect } = useWebSocketNotification()
+
+const headerPlanEntry = computed(() =>
+  resolveHeaderPlanEntry(tenantPlanStore.currentTier, tenantPlanStore.planExpireAt),
+)
 
 const siderPlanCardKey = computed(() => {
   const tenantId = tenantStore.currentTenantId
@@ -223,19 +228,22 @@ onUnmounted(() => {
           @click="mobileDrawerOpen = true"><MenuOutlined /></button>
         <div class="header-right">
           <button
-            v-if="tenantPlanStore.showUpgradeEntry"
+            v-if="tenantPlanStore.showPlanManagementEntry"
             type="button"
             class="header-upgrade-btn"
+            :title="headerPlanEntry.hint"
+            :aria-label="headerPlanEntry.hint"
             :class="{
-              'is-premium-target': tenantPlanStore.currentTier === 'STANDARD',
+              'is-premium-target': tenantPlanStore.currentTier === 'STANDARD' || tenantPlanStore.currentTier === 'PREMIUM',
               'has-soft-lock': tenantPlanStore.hasSoftLocks,
             }"
             @click="tenantPlanStore.openUpgradeModal()"
           >
-            <CrownOutlined v-if="tenantPlanStore.currentTier === 'STANDARD'" class="upgrade-icon" />
+            <CrownOutlined v-if="tenantPlanStore.currentTier !== 'FREE'" class="upgrade-icon" />
             <RocketOutlined v-else class="upgrade-icon" />
-            <span>{{ tenantPlanStore.currentTier === 'STANDARD' ? '升级尊享版' : '升级方案' }}</span>
+            <span>{{ headerPlanEntry.label }}</span>
             <span v-if="tenantPlanStore.hasSoftLocks" class="upgrade-alert-pill">超限</span>
+            <span v-else-if="headerPlanEntry.badge" class="upgrade-alert-pill">{{ headerPlanEntry.badge }}</span>
           </button>
           <NotificationPopover />
         </div>
