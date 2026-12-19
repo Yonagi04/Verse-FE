@@ -20,6 +20,7 @@ const actionByType: Record<string, string> = {
   TENANT_SETTINGS_UPDATED: '更新了租户设置',
   TENANT_PROFILE_UPDATED: '更新了租户资料',
   TENANT_PLAN_UPGRADED: '升级了租户方案',
+  TENANT_PLAN_RENEWED: '续费了租户方案',
   TENANT_DISABLED: '停用了租户',
   MEMBER_JOINED: '加入了租户',
   MEMBER_LEFT: '离开了租户',
@@ -121,6 +122,18 @@ function formatDetails(details: TenantActivityDetails): string | null {
   if (typeof details.provider === 'string') parts.push(`提供商：${details.provider}`)
   if (typeof details.modelName === 'string') parts.push(`模型：${details.modelName}`)
   if (details.credentialChanged === true) parts.push('已更新访问凭据')
+  if (typeof details.oldPlan === 'string' && typeof details.newPlan === 'string') {
+    const planLabels: Record<string, string> = { FREE: '免费版', STANDARD: '标准版', PREMIUM: '尊享版' }
+    parts.push(`方案：${planLabels[details.oldPlan] ?? details.oldPlan} → ${planLabels[details.newPlan] ?? details.newPlan}`)
+  } else if (typeof details.plan === 'string') {
+    const planLabels: Record<string, string> = { FREE: '免费版', STANDARD: '标准版', PREMIUM: '尊享版' }
+    parts.push(`方案：${planLabels[details.plan] ?? details.plan}`)
+  }
+  if (typeof details.billingCycle === 'string') {
+    parts.push(`计费周期：${details.billingCycle === 'YEARLY' ? '按年' : '按月'}`)
+  }
+  if (typeof details.orderNo === 'string') parts.push(`订单号：${details.orderNo}`)
+  if (typeof details.planExpireAt === 'string') parts.push(`到期至：${details.planExpireAt.replace('T', ' ').slice(0, 16)}`)
   if (typeof details.status === 'string') parts.push(`状态：${details.status}`)
   if (typeof details.expiresAt === 'string') parts.push(`有效期至：${details.expiresAt}`)
   return parts.length > 0 ? parts.join('；') : null
