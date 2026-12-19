@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { message } from 'ant-design-vue'
+import { message, Modal } from 'ant-design-vue'
 import {
   CheckOutlined,
   CrownOutlined,
   DownOutlined,
+  FileTextOutlined,
   InfoCircleOutlined,
   LockOutlined,
   RocketOutlined,
@@ -12,7 +13,26 @@ import {
   UpOutlined,
   WarningOutlined,
 } from '@ant-design/icons-vue'
+import {
+  cancelBillingOrder,
+  createBillingOrder,
+  getBillingProviders,
+  syncBillingOrder,
+} from '@/api/billing'
+import BillingProviderIcon from '@/components/billing/BillingProviderIcon.vue'
+import BillingOrderListModal from '@/views/billing/BillingOrderListModal.vue'
 import { useTenantPlanStore } from '@/stores/tenantPlan'
+import {
+  BILLING_PENDING_ORDER_EXISTS_CODE,
+  BILLING_STATUS_META,
+  formatCancelOutcomeMessage,
+  formatCurrencyAmount,
+  type BillingOrderDetailRespDTO,
+  type BillingOrderType,
+  type BillingProviderItem,
+  type BillingProviderType,
+  type BillingProvidersRespDTO,
+} from '@/types/billing'
 import {
   PLAN_TIER_LABELS,
   PLAN_TIER_RANK,
@@ -25,11 +45,23 @@ const planStore = useTenantPlanStore()
 
 const matrixExpanded = ref(false)
 const confirmingTier = ref<'STANDARD' | 'PREMIUM' | null>(null)
+const confirmingOrderType = ref<BillingOrderType>('UPGRADE')
+const orderListOpen = ref(false)
+const providersLoading = ref(false)
+const billingProviders = ref<BillingProvidersRespDTO | null>(null)
+const selectedProvider = ref<BillingProviderType | null>(null)
+const creatingOrder = ref(false)
+const activeOrder = ref<BillingOrderDetailRespDTO | null>(null)
+const syncingActiveOrder = ref(false)
+const cancelingActiveOrder = ref(false)
 
 watch(() => planStore.modalOpen, (open) => {
   if (!open) {
     confirmingTier.value = null
+    activeOrder.value = null
+    return
   }
+  void loadBillingProvidersIfNeeded()
 })
 
 const plan = computed(() => planStore.plan)
@@ -40,17 +72,61 @@ const billingCycle = computed({
   set: (value) => { planStore.billingCycle = value },
 })
 
+const isTeamAdmin = computed(() =>
+  plan.value?.tenantType === 'TEAM' && (plan.value.role === 'ADMIN' || plan.value.role === 'SUPER_ADMIN'),
+)
+const usePaymentCheckout = computed(() => planStore.paymentCheckoutEnabled)
+const availableProviders = computed<BillingProviderItem[]>(() => billingProviders.value?.providers ?? [])
+const selectedProviderItem = computed<BillingProviderItem | null>(() =>
+  availableProviders.value.find((p) => p.provider === selectedProvider.value) ?? null,
+)
+const formattedExpireAt = computed(() => {
+  const raw = planStore.planExpireAt
+  return raw ? raw.replace('T', ' ').slice(0, 16) : null
+})
+
 const catalog = computed<TenantPlanCatalogItem[]>(() => plan.value?.catalog ?? [])
 const confirmingCatalogItem = computed<TenantPlanCatalogItem | null>(() =>
   confirmingTier.value ? catalog.value.find((item) => item.tier === confirmingTier.value) ?? null : null,
 )
 const confirmPriceText = computed(() => {
+  if (usePaymentCheckout.value && confirmingTier.value && selectedProviderItem.value && billingProviders.value) {
+    const currencyPricing = billingProviders.value.pricingCatalog.find(
+      (c) => c.currency === selectedProviderItem.value?.currency,
+    )
+    const tierPrice = currencyPricing?.tiers.find((t) => t.tier === confirmingTier.value)
+    if (tierPrice) {
+      const display = billingCycle.value === 'YEARLY'
+        ? tierPrice.yearlyDisplayAmount
+        : tierPrice.monthlyDisplayAmount
+      return `${formatCurrencyAmount(selectedProviderItem.value.currency, display)} / ${billingCycle.value === 'YEARLY' ? '年' : '月'}`
+    }
+  }
   const item = confirmingCatalogItem.value
   if (!item) return ''
   return billingCycle.value === 'YEARLY'
     ? `¥${item.yearlyTotalPriceYuan}/年（折合 ¥${item.yearlyMonthlyPriceYuan}/月）`
     : `¥${item.monthlyPriceYuan}/月`
 })
+
+async function loadBillingProvidersIfNeeded() {
+  providersLoading.value = true
+  try {
+    const resp = await getBillingProviders({ silentError: true })
+    billingProviders.value = resp
+    if (resp.providers.length > 0) {
+      if (!selectedProvider.value || !resp.providers.some((p) => p.provider === selectedProvider.value)) {
+        selectedProvider.value = resp.providers[0].provider
+      }
+    } else {
+      selectedProvider.value = null
+    }
+  } catch {
+    billingProviders.value = null
+  } finally {
+    providersLoading.value = false
+  }
+}
 
 const disabledReasonBanner = computed<{ type: 'info' | 'warning'; title: string; desc: string; showCreateTeam?: boolean } | null>(() => {
   const reason = plan.value?.upgradeDisabledReason
@@ -133,20 +209,31 @@ function cardActionState(item: TenantPlanCatalogItem): {
   disabled: boolean
   primary: boolean
   isCurrent: boolean
+  orderType: BillingOrderType | null
 } {
   const rank = PLAN_TIER_RANK[item.tier]
   if (rank === currentRank.value) {
-    return { label: '当前方案', disabled: true, primary: false, isCurrent: true }
+    if (item.tier !== 'FREE' && planStore.canRenew) {
+      return {
+        label: `续费${item.displayName}`,
+        disabled: planStore.upgrading || creatingOrder.value,
+        primary: false,
+        isCurrent: true,
+        orderType: 'RENEW',
+      }
+    }
+    return { label: '当前方案', disabled: true, primary: false, isCurrent: true, orderType: null }
   }
   if (rank < currentRank.value) {
-    return { label: '已包含全部基础权益', disabled: true, primary: false, isCurrent: false }
+    return { label: '已包含全部基础权益', disabled: true, primary: false, isCurrent: false, orderType: null }
   }
   const canDo = planStore.canUpgrade
   return {
     label: `升级至${item.displayName}`,
-    disabled: !canDo || planStore.upgrading,
+    disabled: !canDo || planStore.upgrading || creatingOrder.value,
     primary: item.tier === planStore.highlightTier || item.recommended,
     isCurrent: false,
+    orderType: 'UPGRADE',
   }
 }
 
@@ -219,26 +306,146 @@ const comparisonDomains: ComparisonDomain[] = [
   },
 ]
 
-function startConfirm(tier: TenantPlanTier) {
-  if (tier !== 'STANDARD' && tier !== 'PREMIUM') return
-  if (!planStore.canUpgrade || planStore.upgrading) return
-  confirmingTier.value = tier
+function startConfirm(item: TenantPlanCatalogItem) {
+  const state = cardActionState(item)
+  if (state.disabled || !state.orderType) return
+  if (item.tier !== 'STANDARD' && item.tier !== 'PREMIUM') return
+  confirmingTier.value = item.tier
+  confirmingOrderType.value = state.orderType
+  activeOrder.value = null
+  if (usePaymentCheckout.value && !billingProviders.value) {
+    void loadBillingProvidersIfNeeded()
+  }
 }
 
 function closeConfirmModal() {
-  if (planStore.upgrading) return
+  if (planStore.upgrading || creatingOrder.value) return
   confirmingTier.value = null
+  activeOrder.value = null
+}
+
+function generateClientRequestId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID()
+  }
+  return `req_${Date.now()}_${Math.random().toString(36).slice(2, 12)}`
 }
 
 async function confirmUpgrade() {
-  if (!confirmingTier.value) return
+  if (!confirmingTier.value || !plan.value) return
   const target = confirmingTier.value
+  if (usePaymentCheckout.value) {
+    if (!selectedProvider.value) {
+      message.warning('请先选择可用的支付方式')
+      return
+    }
+    creatingOrder.value = true
+    try {
+      const order = await createBillingOrder({
+        orderType: confirmingOrderType.value,
+        targetPlan: target,
+        billingCycle: billingCycle.value,
+        provider: selectedProvider.value,
+        expectedPlanVersion: plan.value.planVersion,
+        clientRequestId: generateClientRequestId(),
+      })
+      activeOrder.value = order
+      if (order.status === 'PENDING' && order.checkoutType === 'REDIRECT_URL' && order.checkoutPayload) {
+        window.location.assign(order.checkoutPayload)
+        return
+      } else if (order.status === 'FULFILLED') {
+        await planStore.refreshAfterPayment(order.tenantId)
+        confirmingTier.value = null
+        activeOrder.value = null
+        message.success(`支付已完成，已生效${PLAN_TIER_LABELS[target]}`)
+      }
+    } catch (error) {
+      const code = (error as { code?: string })?.code
+      if (code === BILLING_PENDING_ORDER_EXISTS_CODE) {
+        orderListOpen.value = true
+      }
+    } finally {
+      creatingOrder.value = false
+    }
+    return
+  }
+
   try {
     await planStore.upgradePlan(target, billingCycle.value)
     confirmingTier.value = null
     message.success(`已将「${plan.value?.tenantName ?? '当前租户'}」升级至${PLAN_TIER_LABELS[target]}，新权益已立即生效`)
   } catch {
     // handled by interceptor
+  }
+}
+
+async function syncActiveOrderStatus() {
+  if (!activeOrder.value || syncingActiveOrder.value) return
+  syncingActiveOrder.value = true
+  try {
+    const latest = await syncBillingOrder(activeOrder.value.orderNo)
+    activeOrder.value = latest
+    if (latest.status === 'FULFILLED') {
+      await planStore.refreshAfterPayment(latest.tenantId)
+      const label = PLAN_TIER_LABELS[latest.targetPlanTier]
+      confirmingTier.value = null
+      activeOrder.value = null
+      message.success(`支付已确认，${label}权益已立即生效`)
+    } else if (latest.status === 'REFUNDED') {
+      message.info('该订单已自动原路退款')
+    } else if (latest.status === 'REFUNDING') {
+      message.info('检测到异常扣款，系统正在自动原路退款')
+    } else {
+      message.info(`当前订单状态：${BILLING_STATUS_META[latest.status]?.label ?? latest.status}`)
+    }
+  } catch {
+    // handled by interceptor
+  } finally {
+    syncingActiveOrder.value = false
+  }
+}
+
+async function performCancelActivePendingOrder() {
+  if (!activeOrder.value || cancelingActiveOrder.value) return
+  cancelingActiveOrder.value = true
+  try {
+    const latest = await cancelBillingOrder(activeOrder.value.orderNo)
+    activeOrder.value = latest
+    const feedback = formatCancelOutcomeMessage(latest.status)
+    if (latest.status === 'FULFILLED') {
+      await planStore.refreshAfterPayment(latest.tenantId)
+      confirmingTier.value = null
+      activeOrder.value = null
+      message.success(feedback.text)
+    } else if (latest.status === 'CANCELED') {
+      activeOrder.value = null
+      message.success(feedback.text)
+    } else {
+      message[feedback.kind](feedback.text)
+    }
+  } catch {
+    // handled by interceptor
+  } finally {
+    cancelingActiveOrder.value = false
+  }
+}
+
+function cancelActivePendingOrder() {
+  if (!activeOrder.value || cancelingActiveOrder.value) return
+  Modal.confirm({
+    title: '确认取消该待支付订单？',
+    content: '若您已在其他浏览器标签页打开收银台，请先关闭该支付页面避免误付；若已发生扣款，系统将自动原路退回。',
+    okText: '确认取消',
+    cancelText: '暂不取消',
+    okButtonProps: { danger: true },
+    zIndex: 1006,
+    onOk: () => performCancelActivePendingOrder(),
+  })
+}
+
+function reopenActiveCheckout() {
+  if (activeOrder.value?.checkoutType === 'REDIRECT_URL' && activeOrder.value.checkoutPayload) {
+    window.location.assign(activeOrder.value.checkoutPayload)
   }
 }
 
@@ -264,22 +471,33 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
         <header class="modal-head">
           <div class="head-left">
             <div class="head-title-row">
-              <RocketOutlined class="head-icon" />
-              <h2>升级租户方案</h2>
+              <CrownOutlined v-if="currentTier === 'PREMIUM'" class="head-icon" />
+              <RocketOutlined v-else class="head-icon" />
+              <h2>{{ currentTier === 'PREMIUM' ? '管理订阅方案' : '升级租户方案' }}</h2>
               <span v-if="plan" class="current-pill" :class="`tier-${currentTier.toLowerCase()}`">
                 当前：{{ plan.planDisplayName }}
               </span>
             </div>
             <p class="head-subtitle">
               <template v-if="plan">
-                当前租户「<strong>{{ plan.tenantName }}</strong>」（{{ plan.tenantType === 'TEAM' ? '团队租户' : '个人租户' }}）· 升级后新配额与功能即刻生效
+                当前租户「<strong>{{ plan.tenantName }}</strong>」（{{ plan.tenantType === 'TEAM' ? '团队租户' : '个人租户' }}）
+                <template v-if="formattedExpireAt"> · 有效期至 <strong>{{ formattedExpireAt }}</strong></template>
+                <template v-else> · 升级后新配额与功能即刻生效</template>
               </template>
               <template v-else>
                 选择最适合当前团队规模与 AI 网关吞吐需求的方案
               </template>
             </p>
           </div>
-          <div class="cycle-switch" role="radiogroup" aria-label="计费周期">
+          <div class="head-right-controls">
+            <a-button
+              v-if="isTeamAdmin"
+              size="small"
+              @click="orderListOpen = true"
+            >
+              <FileTextOutlined /> 支付订单
+            </a-button>
+            <div class="cycle-switch" role="radiogroup" aria-label="计费周期">
             <button
               type="button"
               class="cycle-btn"
@@ -296,6 +514,7 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
             >
               按年 <span class="save-badge">省 20%</span>
             </button>
+          </div>
           </div>
         </header>
 
@@ -376,7 +595,7 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
               :type="cardActionState(item).primary && !cardActionState(item).disabled ? 'primary' : 'default'"
               :disabled="cardActionState(item).disabled"
               class="tier-cta"
-              @click="startConfirm(item.tier)"
+              @click="startConfirm(item)"
             >
               <LockOutlined v-if="cardActionState(item).disabled && !cardActionState(item).isCurrent && PLAN_TIER_RANK[item.tier] > currentRank" />
               {{ cardActionState(item).label }}
@@ -430,14 +649,16 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
 
   <a-modal
     :open="Boolean(confirmingTier)"
-    title="确认升级方案"
-    :width="440"
-    :z-index="1100"
-    :confirm-loading="planStore.upgrading"
-    :mask-closable="!planStore.upgrading"
-    :closable="!planStore.upgrading"
-    :cancel-button-props="{ disabled: planStore.upgrading }"
-    ok-text="确认升级"
+    :title="confirmingOrderType === 'RENEW' ? '确认续费方案' : '确认升级方案'"
+    :width="480"
+    :z-index="1002"
+    :footer="activeOrder ? null : undefined"
+    :confirm-loading="planStore.upgrading || creatingOrder"
+    :mask-closable="!(planStore.upgrading || creatingOrder)"
+    :closable="!(planStore.upgrading || creatingOrder)"
+    :cancel-button-props="{ disabled: planStore.upgrading || creatingOrder }"
+    :ok-button-props="{ disabled: usePaymentCheckout && (!selectedProvider || availableProviders.length === 0) }"
+    :ok-text="usePaymentCheckout ? '前往支付' : '确认升级'"
     cancel-text="取消"
     centered
     @ok="confirmUpgrade"
@@ -445,21 +666,101 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
   >
     <div v-if="confirmingTier" class="upgrade-confirm-body">
       <p class="confirm-lead">
-        确认将「<strong>{{ plan?.tenantName }}</strong>」升级至<strong>{{ PLAN_TIER_LABELS[confirmingTier] }}</strong>？
+        <template v-if="confirmingOrderType === 'RENEW'">
+          确认为「<strong>{{ plan?.tenantName }}</strong>」续费<strong>{{ PLAN_TIER_LABELS[confirmingTier] }}</strong>？
+        </template>
+        <template v-else>
+          确认将「<strong>{{ plan?.tenantName }}</strong>」升级至<strong>{{ PLAN_TIER_LABELS[confirmingTier] }}</strong>？
+        </template>
       </p>
       <div class="confirm-summary">
         <div class="summary-row">
-          <span>方案变更</span>
-          <strong>{{ plan?.planDisplayName }} → {{ PLAN_TIER_LABELS[confirmingTier] }}</strong>
+          <span>{{ confirmingOrderType === 'RENEW' ? '续费方案' : '方案变更' }}</span>
+          <strong v-if="confirmingOrderType === 'RENEW'">{{ PLAN_TIER_LABELS[confirmingTier] }}（同档顺延）</strong>
+          <strong v-else>{{ plan?.planDisplayName }} → {{ PLAN_TIER_LABELS[confirmingTier] }}</strong>
         </div>
         <div class="summary-row">
           <span>计费周期</span>
           <strong>{{ billingCycle === 'YEARLY' ? '按年' : '按月' }}<template v-if="confirmPriceText"> · {{ confirmPriceText }}</template></strong>
         </div>
       </div>
-      <p class="confirm-note">确认后即刻生效并解锁全部对应配额与能力。</p>
+
+      <div v-if="usePaymentCheckout && !activeOrder" class="provider-picker">
+        <div class="picker-label">选择支付方式</div>
+        <a-spin :spinning="providersLoading">
+          <div v-if="availableProviders.length > 0" class="provider-grid">
+            <button
+              v-for="item in availableProviders"
+              :key="item.provider"
+              type="button"
+              class="provider-option"
+              :class="{ active: selectedProvider === item.provider }"
+              @click="selectedProvider = item.provider"
+            >
+              <BillingProviderIcon :provider="item.provider" :size="26" />
+              <div class="provider-option-meta">
+                <strong>{{ item.displayName }}</strong>
+                <span>{{ item.currency }} 结算</span>
+              </div>
+            </button>
+          </div>
+          <a-alert
+            v-else-if="!providersLoading"
+            type="warning"
+            show-icon
+            message="当前暂无已启用的支付渠道，请联系管理员检查支付配置"
+          />
+        </a-spin>
+      </div>
+
+      <div v-if="activeOrder" class="active-order-panel">
+        <div class="summary-row">
+          <span>订单号</span>
+          <strong class="mono">{{ activeOrder.orderNo }}</strong>
+        </div>
+        <div class="summary-row">
+          <span>当前状态</span>
+          <a-tag :color="BILLING_STATUS_META[activeOrder.status]?.color ?? 'processing'">
+            {{ BILLING_STATUS_META[activeOrder.status]?.label ?? activeOrder.status }}
+          </a-tag>
+        </div>
+        <p class="confirm-note">
+          请在新打开的收银台页面完成支付；支付完成后系统会自动通过异步通知生效，您也可以点击下方按钮立即同步状态。
+        </p>
+        <div class="active-order-actions">
+          <a-button
+            v-if="activeOrder.status === 'PENDING' && activeOrder.checkoutPayload"
+            type="primary"
+            @click="reopenActiveCheckout"
+          >
+            再次打开收银台
+          </a-button>
+          <a-button :loading="syncingActiveOrder" @click="syncActiveOrderStatus">
+            同步支付状态
+          </a-button>
+          <a-button
+            v-if="activeOrder.status === 'PENDING'"
+            danger
+            :loading="cancelingActiveOrder"
+            @click="cancelActivePendingOrder"
+          >
+            取消订单
+          </a-button>
+        </div>
+      </div>
+
+      <p v-else class="confirm-note">
+        <template v-if="usePaymentCheckout">
+          点击「前往支付」后将创建支付订单并跳转至支付商收银台，付款确认后新配额与权益自动生效。
+        </template>
+        <template v-else>
+          确认后即刻生效并解锁全部对应配额与能力。
+        </template>
+      </p>
     </div>
   </a-modal>
+
+  <BillingOrderListModal v-if="orderListOpen" v-model:open="orderListOpen" />
 </template>
 
 <style lang="scss" scoped>
@@ -908,5 +1209,89 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
   .tier-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.head-right-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.provider-picker {
+  margin-top: 14px;
+}
+
+.picker-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: $color-text-primary;
+  margin-bottom: 8px;
+}
+
+.provider-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.provider-option {
+  border: 1px solid $color-border;
+  border-radius: $radius-input;
+  background: $color-bg;
+  padding: 10px 12px;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &.active {
+    border-color: $color-primary;
+    background: $color-primary-bg;
+  }
+}
+
+.provider-option-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+
+  strong {
+    font-size: 13px;
+    color: $color-text-primary;
+    line-height: 1.35;
+  }
+
+  span {
+    font-size: 12px;
+    color: $color-text-secondary;
+    line-height: 1.35;
+  }
+}
+
+.active-order-panel {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: $radius-input;
+  background: $color-bg-secondary;
+  border: 1px solid $color-border;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 12px;
+  }
+}
+
+.active-order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
 }
 </style>
