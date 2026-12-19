@@ -28,6 +28,10 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
   const softLockedItems = computed(() => plan.value?.softLockedItems ?? [])
   const hasSoftLocks = computed(() => softLockedItems.value.length > 0)
   const canUpgrade = computed(() => plan.value?.canUpgrade === true)
+  const canRenew = computed(() => plan.value?.canRenew === true)
+  const paymentCheckoutEnabled = computed(() => plan.value?.paymentCheckoutEnabled === true)
+  const directUpgradeEnabled = computed(() => plan.value?.directUpgradeEnabled === true)
+  const planExpireAt = computed(() => plan.value?.planExpireAt ?? null)
   const isPersonal = computed(() => plan.value?.tenantType === 'PERSONAL')
   const isHighestTier = computed(() => currentTier.value === 'PREMIUM')
 
@@ -36,6 +40,9 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
     if (!plan.value) return false
     return currentTier.value !== 'PREMIUM'
   })
+
+  /** 含尊享版订阅管理入口在内的完整方案管理入口 */
+  const showPlanManagementEntry = computed(() => showUpgradeEntry.value || canRenew.value)
 
   function reset() {
     requestSequence++
@@ -120,6 +127,15 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
     }
   }
 
+  async function refreshAfterPayment(tenantId?: string | null) {
+    const tenantStore = useTenantStore()
+    await Promise.allSettled([
+      fetchPlan(tenantId ?? undefined, { silent: true }),
+      tenantStore.fetchTenants(),
+    ])
+    planRevision.value++
+  }
+
   return {
     plan,
     loading,
@@ -135,13 +151,19 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
     softLockedItems,
     hasSoftLocks,
     canUpgrade,
+    canRenew,
+    paymentCheckoutEnabled,
+    directUpgradeEnabled,
+    planExpireAt,
     isPersonal,
     isHighestTier,
     showUpgradeEntry,
+    showPlanManagementEntry,
     reset,
     fetchPlan,
     openUpgradeModal,
     closeUpgradeModal,
     upgradePlan,
+    refreshAfterPayment,
   }
 })
