@@ -16,8 +16,8 @@ export function handleExpiredSession(requestToken: string | null): void {
   const path = window.location.pathname
   if (path !== '/login' && !path.startsWith('/join')) {
     message.error('登录已过期，请重新登录')
-    const isSkill = path === '/skills' || path.startsWith('/skills/')
-    const returnTo = isSkill ? `?redirect=${encodeURIComponent(path + window.location.search + (window.location.hash || ''))}` : ''
+    const keepRedirect = path === '/skills' || path.startsWith('/skills/') || path === '/billing/result'
+    const returnTo = keepRedirect ? `?redirect=${encodeURIComponent(path + window.location.search + (window.location.hash || ''))}` : ''
     window.location.href = `/login${returnTo}`
   }
 }
