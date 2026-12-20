@@ -15,16 +15,23 @@ import {
 } from '@ant-design/icons-vue'
 import {
   cancelBillingOrder,
+  cancelBillingSubscription,
   createBillingOrder,
+  createBillingPortalSession,
   getBillingProviders,
+  getCurrentBillingSubscription,
   syncBillingOrder,
 } from '@/api/billing'
 import BillingProviderIcon from '@/components/billing/BillingProviderIcon.vue'
 import BillingOrderListModal from '@/views/billing/BillingOrderListModal.vue'
 import { useTenantPlanStore } from '@/stores/tenantPlan'
 import {
+  BILLING_CANCEL_SOURCE_LABELS,
   BILLING_PENDING_ORDER_EXISTS_CODE,
+  BILLING_PROVIDER_LABELS,
   BILLING_STATUS_META,
+  BILLING_SUBSCRIPTION_STATUS_META,
+  formatBillingDateTime,
   formatCancelOutcomeMessage,
   formatCurrencyAmount,
   type BillingOrderDetailRespDTO,
@@ -32,6 +39,7 @@ import {
   type BillingProviderItem,
   type BillingProviderType,
   type BillingProvidersRespDTO,
+  type BillingSubscriptionCurrentRespDTO,
 } from '@/types/billing'
 import {
   PLAN_TIER_LABELS,
@@ -54,14 +62,20 @@ const creatingOrder = ref(false)
 const activeOrder = ref<BillingOrderDetailRespDTO | null>(null)
 const syncingActiveOrder = ref(false)
 const cancelingActiveOrder = ref(false)
+const currentSubscription = ref<BillingSubscriptionCurrentRespDTO | null>(null)
+const cancelingSubscription = ref(false)
+const openingPortal = ref(false)
+const autoRenewChecked = ref(false)
 
 watch(() => planStore.modalOpen, (open) => {
   if (!open) {
     confirmingTier.value = null
     activeOrder.value = null
+    autoRenewChecked.value = false
     return
   }
   void loadBillingProvidersIfNeeded()
+  void loadCurrentSubscriptionIfNeeded()
 })
 
 const plan = computed(() => planStore.plan)
@@ -84,23 +98,71 @@ const formattedExpireAt = computed(() => {
   const raw = planStore.planExpireAt
   return raw ? raw.replace('T', ' ').slice(0, 16) : null
 })
+const formattedGraceUntil = computed(() => {
+  const raw = planStore.planGraceUntil ?? currentSubscription.value?.graceUntil
+  return raw ? formatBillingDateTime(raw).slice(0, 16) : null
+})
+const canToggleAutoRenew = computed(() =>
+  usePaymentCheckout.value
+  && billingCycle.value === 'MONTHLY'
+  && selectedProviderItem.value?.autoRenewSupported === true
+  && !activeOrder.value,
+)
+const firstMonthDiscountEligible = computed(() => {
+  if (!confirmingTier.value) return false
+  const map = currentSubscription.value?.firstMonthDiscountEligibility
+  if (!map || !map[confirmingTier.value]) return true
+  return map[confirmingTier.value].eligible === true
+})
+
+watch([billingCycle, selectedProviderItem], () => {
+  if (!canToggleAutoRenew.value) {
+    autoRenewChecked.value = false
+  }
+})
 
 const catalog = computed<TenantPlanCatalogItem[]>(() => plan.value?.catalog ?? [])
 const confirmingCatalogItem = computed<TenantPlanCatalogItem | null>(() =>
   confirmingTier.value ? catalog.value.find((item) => item.tier === confirmingTier.value) ?? null : null,
 )
-const confirmPriceText = computed(() => {
-  if (usePaymentCheckout.value && confirmingTier.value && selectedProviderItem.value && billingProviders.value) {
-    const currencyPricing = billingProviders.value.pricingCatalog.find(
-      (c) => c.currency === selectedProviderItem.value?.currency,
+const confirmingTierPrice = computed(() => {
+  if (!usePaymentCheckout.value || !confirmingTier.value || !selectedProviderItem.value || !billingProviders.value) {
+    return null
+  }
+  const currencyPricing = billingProviders.value.pricingCatalog.find(
+    (c) => c.currency === selectedProviderItem.value?.currency,
+  )
+  return currencyPricing?.tiers.find((t) => t.tier === confirmingTier.value) ?? null
+})
+const confirmRegularMonthlyPriceText = computed(() => {
+  if (confirmingTierPrice.value && selectedProviderItem.value) {
+    return formatCurrencyAmount(selectedProviderItem.value.currency, confirmingTierPrice.value.monthlyDisplayAmount)
+  }
+  const item = confirmingCatalogItem.value
+  return item ? `¥${item.monthlyPriceYuan}` : ''
+})
+const confirmDiscountFirstMonthPriceText = computed(() => {
+  if (confirmingTierPrice.value?.firstMonthAutoRenewDisplayAmount && selectedProviderItem.value) {
+    return formatCurrencyAmount(
+      selectedProviderItem.value.currency,
+      confirmingTierPrice.value.firstMonthAutoRenewDisplayAmount,
     )
-    const tierPrice = currencyPricing?.tiers.find((t) => t.tier === confirmingTier.value)
-    if (tierPrice) {
-      const display = billingCycle.value === 'YEARLY'
-        ? tierPrice.yearlyDisplayAmount
-        : tierPrice.monthlyDisplayAmount
-      return `${formatCurrencyAmount(selectedProviderItem.value.currency, display)} / ${billingCycle.value === 'YEARLY' ? '年' : '月'}`
+  }
+  return ''
+})
+const confirmPriceText = computed(() => {
+  if (usePaymentCheckout.value && confirmingTierPrice.value && selectedProviderItem.value) {
+    if (billingCycle.value === 'MONTHLY' && autoRenewChecked.value && firstMonthDiscountEligible.value
+      && confirmingTierPrice.value.firstMonthAutoRenewDisplayAmount) {
+      return `${formatCurrencyAmount(
+        selectedProviderItem.value.currency,
+        confirmingTierPrice.value.firstMonthAutoRenewDisplayAmount,
+      )}（首月 88 折）`
     }
+    const display = billingCycle.value === 'YEARLY'
+      ? confirmingTierPrice.value.yearlyDisplayAmount
+      : confirmingTierPrice.value.monthlyDisplayAmount
+    return `${formatCurrencyAmount(selectedProviderItem.value.currency, display)} / ${billingCycle.value === 'YEARLY' ? '年' : '月'}`
   }
   const item = confirmingCatalogItem.value
   if (!item) return ''
@@ -108,6 +170,80 @@ const confirmPriceText = computed(() => {
     ? `¥${item.yearlyTotalPriceYuan}/年（折合 ¥${item.yearlyMonthlyPriceYuan}/月）`
     : `¥${item.monthlyPriceYuan}/月`
 })
+
+const subscriptionBannerVisible = computed(() => {
+  const sub = currentSubscription.value
+  if (!sub || !sub.hasSubscription || !sub.status) return false
+  return sub.status === 'ACTIVE'
+    || sub.status === 'PAST_DUE'
+    || sub.status === 'CANCELED_AT_PERIOD_END'
+    || sub.status === 'PENDING_SIGN'
+})
+const subscriptionStatusMeta = computed(() => {
+  const status = currentSubscription.value?.status
+  if (!status) return { label: '', color: 'default' }
+  return BILLING_SUBSCRIPTION_STATUS_META[status] ?? { label: status, color: 'default' }
+})
+
+async function loadCurrentSubscriptionIfNeeded() {
+  if (!isTeamAdmin.value) {
+    currentSubscription.value = null
+    return
+  }
+  try {
+    currentSubscription.value = await getCurrentBillingSubscription({ silentError: true })
+  } catch {
+    currentSubscription.value = null
+  }
+}
+
+async function performCancelSubscription() {
+  const subNo = currentSubscription.value?.subscriptionNo
+  if (!subNo || cancelingSubscription.value) return
+  cancelingSubscription.value = true
+  try {
+    const updated = await cancelBillingSubscription({ subscriptionNo: subNo })
+    currentSubscription.value = updated
+    await planStore.fetchPlan(plan.value?.tenantId ?? undefined, { silent: true })
+    message.success('已关闭月付自动续费，当前周期内付费权益不受影响')
+  } catch {
+    // handled by interceptor
+  } finally {
+    cancelingSubscription.value = false
+  }
+}
+
+function handleCancelSubscription() {
+  const sub = currentSubscription.value
+  if (!sub?.subscriptionNo || cancelingSubscription.value) return
+  const periodTip = sub.currentPeriodEnd
+    ? `关闭后不再触发下期自动扣款，当前付费权益仍可使用至 ${formatBillingDateTime(sub.currentPeriodEnd).slice(0, 16)}。`
+    : '关闭后系统将自动向支付渠道解绑协议，不再触发后续自动扣款。'
+  Modal.confirm({
+    title: '确认关闭月付自动续费？',
+    content: periodTip,
+    okText: '确认关闭',
+    cancelText: '暂不关闭',
+    okButtonProps: { danger: true },
+    zIndex: 1006,
+    onOk: () => performCancelSubscription(),
+  })
+}
+
+async function handleOpenCustomerPortal() {
+  if (!currentSubscription.value?.canOpenPortal || openingPortal.value) return
+  openingPortal.value = true
+  try {
+    const resp = await createBillingPortalSession()
+    if (resp.portalUrl) {
+      window.location.assign(resp.portalUrl)
+    }
+  } catch {
+    // handled by interceptor
+  } finally {
+    openingPortal.value = false
+  }
+}
 
 async function loadBillingProvidersIfNeeded() {
   providersLoading.value = true
@@ -213,11 +349,21 @@ function cardActionState(item: TenantPlanCatalogItem): {
 } {
   const rank = PLAN_TIER_RANK[item.tier]
   if (rank === currentRank.value) {
-    if (item.tier !== 'FREE' && planStore.canRenew) {
+    if (item.tier !== 'FREE' && planStore.autoRenewActive) {
       return {
-        label: `续费${item.displayName}`,
-        disabled: planStore.upgrading || creatingOrder.value,
+        label: '自动续费生效中',
+        disabled: true,
         primary: false,
+        isCurrent: true,
+        orderType: null,
+      }
+    }
+    if (item.tier !== 'FREE' && planStore.canRenew) {
+      const isPastDue = currentSubscription.value?.status === 'PAST_DUE'
+      return {
+        label: isPastDue ? `立即手工续费${item.displayName}` : `续费${item.displayName}`,
+        disabled: planStore.upgrading || creatingOrder.value,
+        primary: isPastDue,
         isCurrent: true,
         orderType: 'RENEW',
       }
@@ -313,8 +459,12 @@ function startConfirm(item: TenantPlanCatalogItem) {
   confirmingTier.value = item.tier
   confirmingOrderType.value = state.orderType
   activeOrder.value = null
+  autoRenewChecked.value = false
   if (usePaymentCheckout.value && !billingProviders.value) {
     void loadBillingProvidersIfNeeded()
+  }
+  if (isTeamAdmin.value && !currentSubscription.value) {
+    void loadCurrentSubscriptionIfNeeded()
   }
 }
 
@@ -348,6 +498,7 @@ async function confirmUpgrade() {
         provider: selectedProvider.value,
         expectedPlanVersion: plan.value.planVersion,
         clientRequestId: generateClientRequestId(),
+        autoRenew: canToggleAutoRenew.value && autoRenewChecked.value,
       })
       activeOrder.value = order
       if (order.status === 'PENDING' && order.checkoutType === 'REDIRECT_URL' && order.checkoutPayload) {
@@ -483,6 +634,7 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
                 当前租户「<strong>{{ plan.tenantName }}</strong>」（{{ plan.tenantType === 'TEAM' ? '团队租户' : '个人租户' }}）
                 <template v-if="formattedExpireAt"> · 有效期至 <strong>{{ formattedExpireAt }}</strong></template>
                 <template v-else> · 升级后新配额与功能即刻生效</template>
+                <template v-if="formattedGraceUntil"> · 宽限期至 <strong>{{ formattedGraceUntil }}</strong></template>
               </template>
               <template v-else>
                 选择最适合当前团队规模与 AI 网关吞吐需求的方案
@@ -517,6 +669,87 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
           </div>
           </div>
         </header>
+
+        <div
+          v-if="subscriptionBannerVisible && currentSubscription"
+          class="subscription-banner"
+          :class="`status-${currentSubscription.status?.toLowerCase()}`"
+        >
+          <div class="subscription-banner-main">
+            <div class="subscription-banner-title">
+              <a-tag :color="subscriptionStatusMeta.color">
+                {{ subscriptionStatusMeta.label }}
+              </a-tag>
+              <strong>
+                {{ currentSubscription.planTier ? PLAN_TIER_LABELS[currentSubscription.planTier] : '' }} · 月付自动续费
+              </strong>
+              <span v-if="currentSubscription.provider" class="subscription-provider-chip">
+                <BillingProviderIcon :provider="currentSubscription.provider" :size="14" />
+                {{ BILLING_PROVIDER_LABELS[currentSubscription.provider] ?? currentSubscription.provider }}
+              </span>
+              <span
+                v-if="currentSubscription.currency && currentSubscription.recurringDisplayAmount"
+                class="subscription-price-chip"
+              >
+                {{ formatCurrencyAmount(currentSubscription.currency, currentSubscription.recurringDisplayAmount) }} / 月
+              </span>
+            </div>
+            <p class="subscription-banner-desc">
+              <template v-if="currentSubscription.status === 'ACTIVE'">
+                <template v-if="currentSubscription.nextBillingAt">
+                  下次自动扣款：<strong>{{ formatBillingDateTime(currentSubscription.nextBillingAt).slice(0, 16) }}</strong>
+                </template>
+                <template v-if="currentSubscription.currentPeriodEnd">
+                  · 当前周期至 {{ formatBillingDateTime(currentSubscription.currentPeriodEnd).slice(0, 16) }}
+                </template>
+                <template v-if="currentSubscription.subscriberDisplayName">
+                  · 签约人：{{ currentSubscription.subscriberDisplayName }}
+                </template>
+              </template>
+              <template v-else-if="currentSubscription.status === 'PAST_DUE'">
+                最近一次自动扣款未成功（已重试 {{ currentSubscription.renewalAttemptCount ?? 0 }} 次，系统每 12 小时自动重试）。
+                <template v-if="formattedGraceUntil">
+                  宽限期截止 <strong>{{ formattedGraceUntil }}</strong>，逾期将自动降级为免费版。
+                </template>
+                您可更新支付方式或立即发起手工续费。
+              </template>
+              <template v-else-if="currentSubscription.status === 'CANCELED_AT_PERIOD_END'">
+                已关闭自动续费<template v-if="currentSubscription.cancelSource">（{{ BILLING_CANCEL_SOURCE_LABELS[currentSubscription.cancelSource] ?? currentSubscription.cancelSource }}）</template>，
+                <template v-if="currentSubscription.currentPeriodEnd">
+                  当前付费权益仍有效至 <strong>{{ formatBillingDateTime(currentSubscription.currentPeriodEnd).slice(0, 16) }}</strong>。
+                </template>
+                <template v-else>
+                  当前周期结束后将自动降级为免费版。
+                </template>
+              </template>
+              <template v-else-if="currentSubscription.status === 'PENDING_SIGN'">
+                正在等待支付渠道完成自动续费签约与首月扣款确认，可在「支付订单」中查看或同步进度。
+              </template>
+            </p>
+          </div>
+          <div
+            v-if="currentSubscription.canOpenPortal || currentSubscription.canCancel"
+            class="subscription-banner-actions"
+          >
+            <a-button
+              v-if="currentSubscription.canOpenPortal"
+              size="small"
+              :loading="openingPortal"
+              @click="handleOpenCustomerPortal"
+            >
+              Stripe 订阅与卡片管理
+            </a-button>
+            <a-button
+              v-if="currentSubscription.canCancel"
+              size="small"
+              danger
+              :loading="cancelingSubscription"
+              @click="handleCancelSubscription"
+            >
+              关闭自动续费
+            </a-button>
+          </div>
+        </div>
 
         <div v-if="disabledReasonBanner" class="context-banner" :class="disabledReasonBanner.type">
           <InfoCircleOutlined class="banner-icon" />
@@ -658,7 +891,7 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
     :closable="!(planStore.upgrading || creatingOrder)"
     :cancel-button-props="{ disabled: planStore.upgrading || creatingOrder }"
     :ok-button-props="{ disabled: usePaymentCheckout && (!selectedProvider || availableProviders.length === 0) }"
-    :ok-text="usePaymentCheckout ? '前往支付' : '确认升级'"
+    :ok-text="usePaymentCheckout ? (canToggleAutoRenew && autoRenewChecked && selectedProviderItem?.autoRenewSignMode === 'SIGN_THEN_PAY' ? '前往签约并支付' : '前往支付') : '确认升级'"
     cancel-text="取消"
     centered
     @ok="confirmUpgrade"
@@ -711,6 +944,40 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
             message="当前暂无已启用的支付渠道，请联系管理员检查支付配置"
           />
         </a-spin>
+      </div>
+
+      <div v-if="canToggleAutoRenew" class="auto-renew-box" :class="{ enabled: autoRenewChecked }">
+        <div class="auto-renew-row">
+          <div class="auto-renew-label">
+            <strong>开启按月自动续费</strong>
+            <span v-if="firstMonthDiscountEligible" class="discount-pill">首月 88 折</span>
+          </div>
+          <a-switch v-model:checked="autoRenewChecked" size="small" />
+        </div>
+        <p class="auto-renew-desc">
+          <template v-if="autoRenewChecked">
+            <template v-if="firstMonthDiscountEligible && confirmDiscountFirstMonthPriceText">
+              本次首月实付 <strong>{{ confirmDiscountFirstMonthPriceText }}</strong>
+              <span class="price-strike">{{ confirmRegularMonthlyPriceText }}</span>，次月起按原价
+              <strong>{{ confirmRegularMonthlyPriceText }} / 月</strong> 自动扣款，随时可在平台或支付端解绑。
+            </template>
+            <template v-else>
+              当前团队租户已享过该档位首月 88 折，本次将按原价
+              <strong>{{ confirmRegularMonthlyPriceText }} / 月</strong> 开通自动续费，随时可在平台或支付端解绑。
+            </template>
+            <template v-if="selectedProviderItem?.autoRenewSignMode === 'SIGN_THEN_PAY'">
+              支付宝将先跳转完成周期扣款签约，签约成功后自动完成首月扣款。
+            </template>
+          </template>
+          <template v-else>
+            <template v-if="firstMonthDiscountEligible">
+              开启后首月立享 88 折（每团队每档位限享 1 次），续费前 7 天站内信、前 3 天邮件/短信提醒，随时可解绑。
+            </template>
+            <template v-else>
+              开启后每月到期自动扣款续期，续费前 7 天站内信、前 3 天邮件/短信提醒，随时可解绑。
+            </template>
+          </template>
+        </p>
       </div>
 
       <div v-if="activeOrder" class="active-order-panel">
@@ -1293,5 +1560,128 @@ function handleCreateTeamNavigation(event: MouseEvent, navigate: (e?: MouseEvent
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 4px;
+}
+
+.subscription-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 16px;
+  border-radius: $radius-input;
+  border: 1px solid $color-border;
+  background: $color-bg-secondary;
+
+  &.status-active {
+    background: theme-alpha('success', 0.06);
+    border-color: theme-alpha('success', 0.28);
+  }
+
+  &.status-past_due {
+    background: theme-alpha('danger', 0.06);
+    border-color: theme-alpha('danger', 0.3);
+  }
+
+  &.status-canceled_at_period_end,
+  &.status-pending_sign {
+    background: theme-alpha('warning', 0.06);
+    border-color: theme-alpha('warning', 0.28);
+  }
+}
+
+.subscription-banner-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.subscription-banner-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+  color: $color-text-primary;
+}
+
+.subscription-provider-chip,
+.subscription-price-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: $color-text-secondary;
+}
+
+.subscription-banner-desc {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: $color-text-secondary;
+
+  strong {
+    color: $color-text-primary;
+  }
+}
+
+.subscription-banner-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.auto-renew-box {
+  padding: 12px 14px;
+  border-radius: $radius-input;
+  border: 1px solid $color-border;
+  background: $color-bg-secondary;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+
+  &.enabled {
+    border-color: theme-alpha('link', 0.45);
+    background: theme-alpha('link', 0.05);
+  }
+}
+
+.auto-renew-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auto-renew-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: $color-text-primary;
+}
+
+.discount-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: theme-alpha('success', 0.14);
+  color: $color-success;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.auto-renew-desc {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: $color-text-secondary;
+
+  strong {
+    color: $color-text-primary;
+  }
+}
+
+.price-strike {
+  margin-left: 4px;
+  text-decoration: line-through;
+  color: $color-text-secondary;
 }
 </style>
