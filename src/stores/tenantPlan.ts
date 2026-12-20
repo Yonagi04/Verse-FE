@@ -32,6 +32,8 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
   const paymentCheckoutEnabled = computed(() => plan.value?.paymentCheckoutEnabled === true)
   const directUpgradeEnabled = computed(() => plan.value?.directUpgradeEnabled === true)
   const planExpireAt = computed(() => plan.value?.planExpireAt ?? null)
+  const planGraceUntil = computed(() => plan.value?.planGraceUntil ?? null)
+  const autoRenewActive = computed(() => plan.value?.autoRenewActive === true)
   const isPersonal = computed(() => plan.value?.tenantType === 'PERSONAL')
   const isHighestTier = computed(() => currentTier.value === 'PREMIUM')
 
@@ -42,7 +44,9 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
   })
 
   /** 含尊享版订阅管理入口在内的完整方案管理入口 */
-  const showPlanManagementEntry = computed(() => showUpgradeEntry.value || canRenew.value)
+  const showPlanManagementEntry = computed(() =>
+    showUpgradeEntry.value || canRenew.value || autoRenewActive.value || Boolean(planGraceUntil.value),
+  )
 
   function reset() {
     requestSequence++
@@ -155,6 +159,8 @@ export const useTenantPlanStore = defineStore('tenantPlan', () => {
     paymentCheckoutEnabled,
     directUpgradeEnabled,
     planExpireAt,
+    planGraceUntil,
+    autoRenewActive,
     isPersonal,
     isHighestTier,
     showUpgradeEntry,
