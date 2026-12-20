@@ -176,6 +176,11 @@ const planState = reactive({
   highlightTier: null as 'STANDARD' | 'PREMIUM' | null,
   currentTier: 'FREE' as 'FREE' | 'STANDARD' | 'PREMIUM',
   canUpgrade: true,
+  canRenew: false,
+  paymentCheckoutEnabled: true,
+  planExpireAt: null as string | null,
+  planGraceUntil: null as string | null,
+  autoRenewActive: false,
   hasSoftLocks: false,
   softLockedItems: [],
   plan: {
@@ -196,10 +201,27 @@ const planState = reactive({
   } as TenantPlanRespDTO,
   closeUpgradeModal: vi.fn(),
   upgradePlan: vi.fn(),
+  fetchPlan: vi.fn(),
+  refreshAfterPayment: vi.fn(),
 })
 
+const getCurrentBillingSubscriptionMock = vi.fn()
+const getBillingProvidersMock = vi.fn()
+
 vi.mock('@/stores/tenantPlan', () => ({ useTenantPlanStore: () => planState }))
-vi.mock('ant-design-vue', () => ({ message: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }))
+vi.mock('@/api/billing', () => ({
+  getBillingProviders: (...args: unknown[]) => getBillingProvidersMock(...args),
+  getCurrentBillingSubscription: (...args: unknown[]) => getCurrentBillingSubscriptionMock(...args),
+  createBillingOrder: vi.fn(),
+  syncBillingOrder: vi.fn(),
+  cancelBillingOrder: vi.fn(),
+  cancelBillingSubscription: vi.fn(),
+  createBillingPortalSession: vi.fn(),
+}))
+vi.mock('ant-design-vue', () => ({
+  message: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
+  Modal: { confirm: vi.fn() },
+}))
 
 interface HostNode {
   type: string
@@ -262,7 +284,7 @@ async function mountModal() {
   root = node('root')
   app = renderer.createApp(defineComponent({ setup: () => () => h(UpgradePlanModal) }))
   app.provide(ssrContextKey, {})
-  for (const tag of ['a-modal', 'a-spin', 'a-button', 'a-space']) {
+  for (const tag of ['a-modal', 'a-spin', 'a-button', 'a-space', 'a-tag', 'a-switch', 'a-alert']) {
     app.component(tag, defineComponent({
       inheritAttrs: false,
       setup(_, { attrs, slots }) {
@@ -284,6 +306,22 @@ describe('UpgradePlanModal 套餐权益文案与后端策略一致', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     planState.modalOpen = true
+    planState.currentTier = 'FREE'
+    planState.plan.planTier = 'FREE'
+    planState.plan.planDisplayName = '免费版'
+    planState.canUpgrade = true
+    planState.canRenew = false
+    planState.autoRenewActive = false
+    planState.planExpireAt = null
+    planState.planGraceUntil = null
+    getBillingProvidersMock.mockResolvedValue({ providers: [], pricingCatalog: [] })
+    getCurrentBillingSubscriptionMock.mockResolvedValue({
+      hasSubscription: false,
+      firstMonthDiscountEligibility: {
+        STANDARD: { eligible: true, usedAt: null },
+        PREMIUM: { eligible: true, usedAt: null },
+      },
+    })
   })
 
   afterEach(() => {
@@ -312,5 +350,133 @@ describe('UpgradePlanModal 套餐权益文案与后端策略一致', () => {
     expect(premiumText).toContain('365 天动态')
     expect(premiumText).toContain('20 RPM / 500 RPH')
     expect(premiumText).not.toContain('180 天调用审计与动态')
+  })
+
+  it('订阅状态横幅对原签约人展示 Stripe Portal 与关闭按钮，对其他管理员严格隐藏 Portal 按钮', async () => {
+    planState.modalOpen = false
+    planState.currentTier = 'STANDARD'
+    planState.plan.planTier = 'STANDARD'
+    planState.plan.planDisplayName = '标准版'
+    planState.autoRenewActive = true
+    planState.canRenew = true
+
+    getCurrentBillingSubscriptionMock.mockResolvedValue({
+      hasSubscription: true,
+      subscriptionNo: 'SUB202612200001',
+      provider: 'STRIPE',
+      planTier: 'STANDARD',
+      billingCycle: 'MONTHLY',
+      status: 'ACTIVE',
+      currency: 'USD',
+      recurringAmountMinor: 4200,
+      recurringDisplayAmount: '42.00',
+      currentPeriodEnd: '2027-01-20T10:00:00',
+      nextBillingAt: '2027-01-20T10:00:00',
+      graceUntil: null,
+      renewalAttemptCount: 0,
+      subscriberUserId: '10',
+      subscriberDisplayName: '张三',
+      canCancel: true,
+      canOpenPortal: true,
+      cancelSource: null,
+      firstMonthDiscountEligibility: {
+        STANDARD: { eligible: false, usedAt: '2026-12-20T10:00:00' },
+        PREMIUM: { eligible: true, usedAt: null },
+      },
+    })
+
+    await mountModal()
+    planState.modalOpen = true
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const fullText = text(root)
+    expect(fullText).toContain('自动续费生效中')
+    expect(fullText).toContain('Stripe 订阅与卡片管理')
+    expect(fullText).toContain('关闭自动续费')
+    expect(fullText).toContain('张三')
+
+    const cards = all(root, 'article')
+    expect(text(cards[1]!)).toContain('自动续费生效中')
+
+    // 切换为非签约人管理员（canOpenPortal=false）
+    planState.modalOpen = false
+    await nextTick()
+    getCurrentBillingSubscriptionMock.mockResolvedValue({
+      hasSubscription: true,
+      subscriptionNo: 'SUB202612200001',
+      provider: 'STRIPE',
+      planTier: 'STANDARD',
+      billingCycle: 'MONTHLY',
+      status: 'ACTIVE',
+      currency: 'USD',
+      recurringAmountMinor: 4200,
+      recurringDisplayAmount: '42.00',
+      currentPeriodEnd: '2027-01-20T10:00:00',
+      nextBillingAt: '2027-01-20T10:00:00',
+      graceUntil: null,
+      renewalAttemptCount: 0,
+      subscriberUserId: '10',
+      subscriberDisplayName: '张三',
+      canCancel: true,
+      canOpenPortal: false,
+      cancelSource: null,
+      firstMonthDiscountEligibility: {},
+    })
+    planState.modalOpen = true
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const nonSubscriberText = text(root)
+    expect(nonSubscriberText).toContain('关闭自动续费')
+    expect(nonSubscriberText).not.toContain('Stripe 订阅与卡片管理')
+  })
+
+  it('宽限期（PAST_DUE）展示宽限截止时间并允许当前档位发起手工续费', async () => {
+    planState.modalOpen = false
+    planState.currentTier = 'STANDARD'
+    planState.plan.planTier = 'STANDARD'
+    planState.plan.planDisplayName = '标准版'
+    planState.autoRenewActive = false
+    planState.canRenew = true
+    planState.planGraceUntil = '2027-01-23T10:00:00'
+
+    getCurrentBillingSubscriptionMock.mockResolvedValue({
+      hasSubscription: true,
+      subscriptionNo: 'SUB202612200002',
+      provider: 'ALIPAY',
+      planTier: 'STANDARD',
+      billingCycle: 'MONTHLY',
+      status: 'PAST_DUE',
+      currency: 'CNY',
+      recurringAmountMinor: 29900,
+      recurringDisplayAmount: '299.00',
+      currentPeriodEnd: '2027-01-20T10:00:00',
+      nextBillingAt: '2027-01-20T22:00:00',
+      graceUntil: '2027-01-23T10:00:00',
+      renewalAttemptCount: 2,
+      subscriberUserId: '10',
+      subscriberDisplayName: '张三',
+      canCancel: true,
+      canOpenPortal: false,
+      cancelSource: null,
+      firstMonthDiscountEligibility: {},
+    })
+
+    await mountModal()
+    planState.modalOpen = true
+    await nextTick()
+    await Promise.resolve()
+    await nextTick()
+
+    const fullText = text(root)
+    expect(fullText).toContain('扣款失败·3天宽限期')
+    expect(fullText).toContain('2027-01-23 10:00')
+    expect(fullText).toContain('已重试 2 次')
+
+    const cards = all(root, 'article')
+    expect(text(cards[1]!)).toContain('立即手工续费标准版')
   })
 })

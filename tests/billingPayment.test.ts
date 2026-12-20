@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  BILLING_CANCEL_SOURCE_LABELS,
+  BILLING_SUBSCRIPTION_STATUS_META,
   formatBillingDateTime,
   formatCancelOutcomeMessage,
   formatCurrencyAmount,
+  formatOrderSourceLabel,
   isBillingClosedWithoutPayment,
   isBillingTerminalStatus,
   isWithinClosedCheckWindow,
@@ -92,5 +95,99 @@ describe('billing frontend helpers & activity formatting', () => {
     expect(renewed.action).toBe('续费了租户方案')
     expect(renewed.detailText).toContain('尊享版')
     expect(renewed.detailText).toContain('按月')
+  })
+
+  it('formats auto-renewal order sources, subscription status metadata, and subscription/downgrade activities', () => {
+    expect(formatOrderSourceLabel('MANUAL', null)).toBe('单次支付')
+    expect(formatOrderSourceLabel('AUTO_RENEW_INITIAL', 1)).toBe('自动续费·首月')
+    expect(formatOrderSourceLabel('AUTO_RENEW_CYCLE', 3)).toBe('自动续费·第3期')
+    expect(formatOrderSourceLabel('AUTO_RENEW_CYCLE', null)).toBe('自动续费扣款')
+
+    expect(BILLING_SUBSCRIPTION_STATUS_META.ACTIVE.label).toBe('自动续费生效中')
+    expect(BILLING_SUBSCRIPTION_STATUS_META.PAST_DUE.label).toBe('扣款失败·3天宽限期')
+    expect(BILLING_SUBSCRIPTION_STATUS_META.CANCELED_AT_PERIOD_END.label).toBe('已关闭自动续费')
+    expect(BILLING_CANCEL_SOURCE_LABELS.SUBSCRIBER_LEFT).toBe('原签约管理员退出租户自动解绑')
+    expect(BILLING_CANCEL_SOURCE_LABELS.SUBSCRIBER_ACCOUNT_CLOSED).toBe('原签约管理员注销账号自动解绑')
+
+    const downgraded = formatTenantActivity({
+      eventId: 'e3',
+      category: 'TENANT',
+      activityType: 'TENANT_PLAN_DOWNGRADED',
+      actorUserId: '0',
+      actorUsername: 'system',
+      actorNickname: '系统',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: {
+        oldPlan: 'STANDARD',
+        newPlan: 'FREE',
+        reason: 'PLAN_EXPIRED',
+      },
+      occurredAt: '2026-12-20T00:15:00',
+    })
+    expect(downgraded.action).toBe('到期降级了租户方案')
+    expect(downgraded.detailText).toContain('标准版 → 免费版')
+
+    const enabled = formatTenantActivity({
+      eventId: 'e4',
+      category: 'TENANT',
+      activityType: 'TENANT_AUTO_RENEW_ENABLED',
+      actorUserId: '1',
+      actorUsername: 'admin',
+      actorNickname: '管理员',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: {
+        plan: 'STANDARD',
+        subscriptionNo: 'SUB202612200001',
+      },
+      occurredAt: '2026-12-20T10:00:00',
+    })
+    expect(enabled.action).toBe('开启了按月自动续费')
+    expect(enabled.detailText).toContain('标准版')
+    expect(enabled.detailText).toContain('SUB202612200001')
+
+    const disabled = formatTenantActivity({
+      eventId: 'e5',
+      category: 'TENANT',
+      activityType: 'TENANT_AUTO_RENEW_DISABLED',
+      actorUserId: '1',
+      actorUsername: 'admin',
+      actorNickname: '管理员',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: {
+        plan: 'STANDARD',
+        subscriptionNo: 'SUB202612200001',
+        reason: 'PLATFORM_ADMIN',
+      },
+      occurredAt: '2026-12-20T11:00:00',
+    })
+    expect(disabled.action).toBe('关闭了按月自动续费')
+    expect(disabled.detailText).toContain('SUB202612200001')
+
+    const payFailed = formatTenantActivity({
+      eventId: 'e6',
+      category: 'TENANT',
+      activityType: 'TENANT_AUTO_RENEW_PAYMENT_FAILED',
+      actorUserId: '0',
+      actorUsername: 'system',
+      actorNickname: '系统',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: {
+        plan: 'PREMIUM',
+        subscriptionNo: 'SUB202612200002',
+        reason: 'CARD_DECLINED',
+      },
+      occurredAt: '2026-12-20T12:00:00',
+    })
+    expect(payFailed.action).toBe('自动续费扣款失败')
+    expect(payFailed.detailText).toContain('尊享版')
+    expect(payFailed.detailText).toContain('CARD_DECLINED')
   })
 })
