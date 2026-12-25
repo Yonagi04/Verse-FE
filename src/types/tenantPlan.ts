@@ -96,6 +96,8 @@ export interface TenantPlanRespDTO {
   planVersion: string
   planUpdatedAt: string | null
   planExpireAt?: string | null
+  planGraceUntil?: string | null
+  autoRenewActive?: boolean
   canUpgrade: boolean
   canRenew?: boolean
   paymentCheckoutEnabled?: boolean

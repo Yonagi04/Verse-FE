@@ -16,6 +16,7 @@ import {
   formatBillingDateTime,
   formatCancelOutcomeMessage,
   formatCurrencyAmount,
+  formatOrderSourceLabel,
   isBillingClosedWithoutPayment,
   isBillingTerminalStatus,
   isWithinClosedCheckWindow,
@@ -187,17 +188,26 @@ function canCheckOrder(record: BillingOrderDetailRespDTO): boolean {
           <span class="mono">{{ record.orderNo }}</span>
         </template>
         <template v-else-if="column.key === 'plan'">
-          <span>
+          <div>
             {{ PLAN_TIER_LABELS[record.targetPlanTier as 'STANDARD' | 'PREMIUM'] }} ·
             {{ record.orderType === 'RENEW' ? '续费' : '升级' }}（{{ record.billingCycle === 'YEARLY' ? '年付' : '月付' }}）
-          </span>
+          </div>
+          <div v-if="record.orderSource && record.orderSource !== 'MANUAL'" class="order-source-sub">
+            <a-tag color="blue">{{ formatOrderSourceLabel(record.orderSource, record.cycleSeq) }}</a-tag>
+          </div>
         </template>
         <template v-else-if="column.key === 'amount'">
           <div class="provider-cell">
             <BillingProviderIcon :provider="record.provider" :size="16" />
             <span>{{ BILLING_PROVIDER_LABELS[record.provider] ?? record.provider }}</span>
           </div>
-          <div class="amount-sub">{{ formatCurrencyAmount(record.currency, record.displayAmount) }}</div>
+          <div class="amount-sub">
+            {{ formatCurrencyAmount(record.currency, record.displayAmount) }}
+            <template v-if="record.discountCode && record.originalDisplayAmount && record.originalDisplayAmount !== record.displayAmount">
+              <span class="amount-strike">{{ formatCurrencyAmount(record.currency, record.originalDisplayAmount) }}</span>
+              <span class="discount-tag">首月88折</span>
+            </template>
+          </div>
         </template>
         <template v-else-if="column.key === 'status'">
           <a-tag :color="BILLING_STATUS_META[record.status as keyof typeof BILLING_STATUS_META]?.color ?? 'default'">
@@ -277,6 +287,22 @@ function canCheckOrder(record: BillingOrderDetailRespDTO): boolean {
 .amount-sub {
   font-size: 12px;
   color: $color-text-secondary;
+}
+
+.order-source-sub {
+  margin-top: 4px;
+}
+
+.amount-strike {
+  margin-left: 4px;
+  text-decoration: line-through;
+  color: $color-text-secondary;
+}
+
+.discount-tag {
+  margin-left: 4px;
+  color: $color-success;
+  font-weight: 500;
 }
 
 .row-actions {

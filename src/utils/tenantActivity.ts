@@ -21,6 +21,10 @@ const actionByType: Record<string, string> = {
   TENANT_PROFILE_UPDATED: '更新了租户资料',
   TENANT_PLAN_UPGRADED: '升级了租户方案',
   TENANT_PLAN_RENEWED: '续费了租户方案',
+  TENANT_PLAN_DOWNGRADED: '到期降级了租户方案',
+  TENANT_AUTO_RENEW_ENABLED: '开启了按月自动续费',
+  TENANT_AUTO_RENEW_DISABLED: '关闭了按月自动续费',
+  TENANT_AUTO_RENEW_PAYMENT_FAILED: '自动续费扣款失败',
   TENANT_DISABLED: '停用了租户',
   MEMBER_JOINED: '加入了租户',
   MEMBER_LEFT: '离开了租户',
@@ -133,7 +137,12 @@ function formatDetails(details: TenantActivityDetails): string | null {
     parts.push(`计费周期：${details.billingCycle === 'YEARLY' ? '按年' : '按月'}`)
   }
   if (typeof details.orderNo === 'string') parts.push(`订单号：${details.orderNo}`)
+  if (typeof details.subscriptionNo === 'string') parts.push(`订阅号：${details.subscriptionNo}`)
+  if (typeof details.planName === 'string' && typeof details.oldPlan !== 'string' && typeof details.plan !== 'string') {
+    parts.push(`方案：${details.planName}`)
+  }
   if (typeof details.planExpireAt === 'string') parts.push(`到期至：${details.planExpireAt.replace('T', ' ').slice(0, 16)}`)
+  if (typeof details.reason === 'string') parts.push(`原因：${details.reason}`)
   if (typeof details.status === 'string') parts.push(`状态：${details.status}`)
   if (typeof details.expiresAt === 'string') parts.push(`有效期至：${details.expiresAt}`)
   return parts.length > 0 ? parts.join('；') : null

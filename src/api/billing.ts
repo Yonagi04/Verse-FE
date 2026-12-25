@@ -4,7 +4,10 @@ import type {
   BillingOrderCreateReqDTO,
   BillingOrderDetailRespDTO,
   BillingOrderPageRespDTO,
+  BillingPortalSessionRespDTO,
   BillingProvidersRespDTO,
+  BillingSubscriptionCancelReqDTO,
+  BillingSubscriptionCurrentRespDTO,
 } from '@/types/billing'
 
 /** 查询当前已启用的支付渠道列表及多币种套餐定价目录 */
@@ -14,7 +17,7 @@ export function getBillingProviders(
   return request.get('/billing/providers', config)
 }
 
-/** 创建租户套餐升级或续费支付订单 */
+/** 创建租户套餐升级或续费支付订单（支持按月自动续费） */
 export function createBillingOrder(
   data: BillingOrderCreateReqDTO,
   config?: AxiosRequestConfig,
@@ -52,4 +55,26 @@ export function cancelBillingOrder(
   config?: AxiosRequestConfig,
 ): Promise<BillingOrderDetailRespDTO> {
   return request.post(`/billing/orders/${encodeURIComponent(orderNo)}/cancel`, undefined, config)
+}
+
+/** 查询当前团队租户的月付自动续费订阅状态及各档位首月 88 折资格 */
+export function getCurrentBillingSubscription(
+  config?: AxiosRequestConfig,
+): Promise<BillingSubscriptionCurrentRespDTO> {
+  return request.get('/billing/subscriptions/current', config)
+}
+
+/** 团队管理员在平台侧主动关闭当前自动续费订阅 */
+export function cancelBillingSubscription(
+  data: BillingSubscriptionCancelReqDTO,
+  config?: AxiosRequestConfig,
+): Promise<BillingSubscriptionCurrentRespDTO> {
+  return request.post('/billing/subscriptions/cancel', data, config)
+}
+
+/** 仅限原签约本人签发 Stripe Customer Portal 托管跳转链接 */
+export function createBillingPortalSession(
+  config?: AxiosRequestConfig,
+): Promise<BillingPortalSessionRespDTO> {
+  return request.post('/billing/subscriptions/portal-session', undefined, config)
 }
