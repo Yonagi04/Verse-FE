@@ -2,16 +2,18 @@
 import { computed, nextTick, ref, type Component } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import zhCN from 'ant-design-vue/es/locale/zh_CN'
-import { UserOutlined, SafetyCertificateOutlined, TabletOutlined, HistoryOutlined } from '@ant-design/icons-vue'
+import { ApiOutlined, UserOutlined, SafetyCertificateOutlined, TabletOutlined, HistoryOutlined } from '@ant-design/icons-vue'
 import UserProfilePanel from './UserProfilePanel.vue'
 import UserPrivacyPanel from './UserPrivacyPanel.vue'
 import UserDevicePanel from './UserDevicePanel.vue'
 import UserLoginHistoryPanel from './UserLoginHistoryPanel.vue'
 import UserCostAlertSettingsPanel from './UserCostAlertSettingsPanel.vue'
+import UserOpenApiKeysPanel from './UserOpenApiKeysPanel.vue'
 
 const panels: { key: string; label: string; description: string; icon: Component; component: Component }[] = [
   { key: 'profile', label: '个人资料', description: '让团队更了解你', icon: UserOutlined, component: UserProfilePanel },
   { key: 'cost-alert', label: '费用预警', description: '个人跨租户费用提醒', icon: HistoryOutlined, component: UserCostAlertSettingsPanel },
+  { key: 'openapi-keys', label: 'OpenAPI 密钥', description: '管理开放平台访问密钥', icon: ApiOutlined, component: UserOpenApiKeysPanel },
   { key: 'privacy', label: '隐私设置', description: '管理资料可见性', icon: SafetyCertificateOutlined, component: UserPrivacyPanel },
   { key: 'devices', label: '登录设备', description: '管理设备与会话', icon: TabletOutlined, component: UserDevicePanel },
   { key: 'history', label: '登录历史', description: '查看账户登录活动', icon: HistoryOutlined, component: UserLoginHistoryPanel },
