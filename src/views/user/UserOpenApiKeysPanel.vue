@@ -12,6 +12,7 @@ import {
   StopOutlined,
 } from '@ant-design/icons-vue'
 import { listOpenApiKeys, revokeOpenApiKey } from '@/api/openapiKey'
+import { useTenantStore } from '@/stores/tenant'
 import {
   OPENAPI_KEY_EXPIRY_LABELS,
   type OpenApiKeyItemRespDTO,
@@ -22,7 +23,9 @@ import OpenApiKeyCreateModal from './OpenApiKeyCreateModal.vue'
 import OpenApiKeyRenameModal from './OpenApiKeyRenameModal.vue'
 
 const PAGE_SIZE = 20
+const MAX_VISIBLE_SCOPES = 4
 
+const tenantStore = useTenantStore()
 const loading = ref(false)
 const failed = ref(false)
 const revokingId = ref<string | null>(null)
@@ -38,6 +41,14 @@ const renameModalOpen = ref(false)
 const renameTarget = ref<OpenApiKeyItemRespDTO | null>(null)
 
 const quotaReached = computed(() => activeCount.value >= maxActiveLimit.value)
+
+const tenantNameMap = computed(() => {
+  const map = new Map<string, string>()
+  for (const tenant of tenantStore.tenants || []) {
+    map.set(tenant.tenantId, tenant.name)
+  }
+  return map
+})
 
 let requestSeq = 0
 let activeController: AbortController | null = null
@@ -147,6 +158,34 @@ function statusMeta(status: OpenApiKeyStatus): { label: string; color: string } 
   }
 }
 
+function isLegacyFullAccess(item: OpenApiKeyItemRespDTO): boolean {
+  return item.legacyFullAccess === true || (item.legacyFullAccess === undefined && item.scopes == null)
+}
+
+function isCorruptScopeKey(item: OpenApiKeyItemRespDTO): boolean {
+  return item.legacyFullAccess === false && (!item.scopes || item.scopes.length === 0)
+}
+
+function visibleScopes(item: OpenApiKeyItemRespDTO): string[] {
+  return (item.scopes || []).slice(0, MAX_VISIBLE_SCOPES)
+}
+
+function hiddenScopeCount(item: OpenApiKeyItemRespDTO): number {
+  return Math.max(0, (item.scopes?.length || 0) - MAX_VISIBLE_SCOPES)
+}
+
+function formatAllowedTenants(item: OpenApiKeyItemRespDTO): string {
+  const ids = item.allowedTenantIds
+  if (!ids || ids.length === 0) {
+    return '全部已加入租户'
+  }
+  const names = ids.map((id) => tenantNameMap.value.get(id) || `租户 ${id}`)
+  if (names.length <= 2) {
+    return `限定租户：${names.join('、')}`
+  }
+  return `限定 ${names.length} 个租户：${names.slice(0, 2).join('、')} 等`
+}
+
 function formatTime(value: string | null): string {
   if (!value) return '—'
   const date = new Date(value)
@@ -216,8 +255,23 @@ function formatExpiry(item: OpenApiKeyItemRespDTO): string {
             <strong>{{ item.name }}</strong>
             <a-tag :color="statusMeta(item.status).color">{{ statusMeta(item.status).label }}</a-tag>
             <a-tag v-if="item.expiryPolicy === 'NEVER' && item.status === 'ACTIVE'" color="gold">长期有效</a-tag>
+            <a-tag v-if="isLegacyFullAccess(item)" color="orange">全权（历史密钥）</a-tag>
+            <a-tag v-else-if="isCorruptScopeKey(item)" color="error">权限配置异常（建议吊销）</a-tag>
           </div>
           <div class="key-mask mono">{{ item.maskedKey }}</div>
+          <div class="key-permissions">
+            <template v-if="isLegacyFullAccess(item)">
+              <span class="legacy-hint">继承账号全量开放平台权限，建议按最小权限 Scope 新建受限密钥后替换</span>
+            </template>
+            <template v-else-if="item.scopes?.length">
+              <a-tag v-for="code in visibleScopes(item)" :key="code" color="blue" class="perm-tag">{{ code }}</a-tag>
+              <a-tag v-if="hiddenScopeCount(item) > 0" class="perm-tag">+{{ hiddenScopeCount(item) }}</a-tag>
+            </template>
+            <a-tag v-if="item.allowedTenantIds?.length" color="purple" class="perm-tag">
+              {{ formatAllowedTenants(item) }}
+            </a-tag>
+            <span v-else class="tenant-scope-text">租户范围：{{ formatAllowedTenants(item) }}</span>
+          </div>
           <div class="key-meta">
             <span>有效期：{{ formatExpiry(item) }}</span>
             <span>创建于 {{ formatTime(item.createdAt) }}</span>
@@ -362,6 +416,26 @@ function formatExpiry(item: OpenApiKeyItemRespDTO): string {
   font-size: 13px;
   color: $color-text-primary;
   margin-bottom: 6px;
+}
+
+.key-permissions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.perm-tag {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+}
+
+.legacy-hint,
+.tenant-scope-text {
+  font-size: $font-size-caption;
+  color: $color-text-secondary;
 }
 
 .key-meta {
