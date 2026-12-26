@@ -7,7 +7,15 @@ import type {
   OpenApiKeyRenameReqDTO,
   OpenApiKeyRenameRespDTO,
   OpenApiKeyStatusFilter,
+  OpenApiScopeCatalogRespDTO,
 } from '@/types/openapiKey'
+
+/** 获取后端权威的 OpenAPI 权限 Scope 目录与推荐预设模板 */
+export function getOpenApiScopeCatalog(
+  options?: AxiosRequestConfig,
+): Promise<OpenApiScopeCatalogRespDTO> {
+  return request.get('/openapi-keys/scopes', options)
+}
 
 /** 分页获取当前用户的 OpenAPI 密钥脱敏元数据列表 */
 export function listOpenApiKeys(
