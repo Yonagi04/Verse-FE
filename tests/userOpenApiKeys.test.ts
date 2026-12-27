@@ -42,6 +42,7 @@ vi.mock('@ant-design/icons-vue', () => {
   const icon = { render: () => null }
   return {
     ApiOutlined: icon,
+    BookOutlined: icon,
     CheckOutlined: icon,
     CopyOutlined: icon,
     EditOutlined: icon,
@@ -415,6 +416,12 @@ it('个人中心 OpenAPI 密钥面板展示脱敏标识、Scope、租户白名�
   await settle()
 
   const content = textContent(root)
+  expect(content).toContain('查看开放平台文档')
+  const docsBtn = findAll(root, (n) => n.type === 'a-button' && textContent(n).includes('查看开放平台文档'))[0]
+  expect(docsBtn?.props.href).toBe('/docs/openapi')
+  expect(docsBtn?.props.target).toBe('_blank')
+  expect(docsBtn?.props.rel).toBe('noopener noreferrer')
+
   expect(content).toContain('生产同步脚本')
   expect(content).toContain('vok_112233...aabb')
   expect(content).toContain('identity:read')
