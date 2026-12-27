@@ -61,6 +61,12 @@ const routes: RouteRecordRaw[] = [
     meta: { requiresAuth: false },
   },
   {
+    path: '/docs/openapi/:docId?',
+    name: 'OpenApiDocs',
+    component: () => import('@/views/openapi-docs/OpenApiDocsPage.vue'),
+    meta: { requiresAuth: false, layout: 'docs' },
+  },
+  {
     path: '/dashboard',
     name: 'Dashboard',
     component: () => import('@/views/dashboard/DashboardPage.vue'),

@@ -4,6 +4,7 @@ import axios from 'axios'
 import { message, Modal } from 'ant-design-vue'
 import {
   ApiOutlined,
+  BookOutlined,
   EditOutlined,
   InfoCircleOutlined,
   KeyOutlined,
@@ -208,6 +209,14 @@ function formatExpiry(item: OpenApiKeyItemRespDTO): string {
     <div class="panel-heading">
       <h2>OpenAPI 密钥</h2>
       <div class="heading-actions">
+        <a-button
+          href="/docs/openapi"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="docs-entry-btn"
+        >
+          <BookOutlined />查看开放平台文档
+        </a-button>
         <a-button :loading="loading" :disabled="!!revokingId" @click="fetchKeys(page)">
           <ReloadOutlined />刷新
         </a-button>
@@ -336,6 +345,7 @@ function formatExpiry(item: OpenApiKeyItemRespDTO): string {
 .heading-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
   flex-shrink: 0;
 }
