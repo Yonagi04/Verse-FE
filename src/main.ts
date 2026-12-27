@@ -24,6 +24,7 @@ window.addEventListener('storage', (event) => {
   if (event.key !== 'verse_token' || event.oldValue === event.newValue) return
   useUserStore().synchronizeStorage()
   // 重新挂载私有页面，避免上一账号的组件内请求结果残留。
-  if (router.currentRoute.value.meta.layout !== 'auth') window.location.reload()
-  else window.dispatchEvent(new Event('verse-session-changed'))
+  const layout = router.currentRoute.value.meta.layout
+  if (layout !== 'auth' && layout !== 'docs') window.location.reload()
+  else if (layout === 'auth') window.dispatchEvent(new Event('verse-session-changed'))
 })
