@@ -27,8 +27,12 @@ export interface LlmAuditListRespDTO {
   pageSize: number
 }
 
-// 详情响应（在列表项基础上增加完整输入/输出 JSON 原文）
+// 详情响应（在列表项基础上增加完整输入/输出 JSON 原文及智能路由元数据）
 export interface LlmAuditDetailRespDTO extends LlmAuditInfo {
+  requestedModel?: string | null
+  routeStrategy?: string | null
+  routeComplexity?: string | null
+  routeLatencyMs?: number | null
   prompt: string | null
   response: string | null
 }

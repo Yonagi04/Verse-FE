@@ -4,6 +4,7 @@ import { message } from 'ant-design-vue'
 import { CopyOutlined } from '@ant-design/icons-vue'
 import { getAuditDetail } from '@/api/audit'
 import { formatDateTime } from '@/utils/date'
+import { COMPLEXITY_TIER_META, ROUTE_STRATEGY_LABELS } from '@/types/llmRouting'
 import type { LlmAuditInfo, LlmAuditDetailRespDTO } from '@/types/audit'
 
 const props = defineProps<{
@@ -25,6 +26,20 @@ const tokenText = computed(() => {
   const d = detail.value
   if (!d) return ''
   return `${d.promptTokens} 入 / ${d.completionTokens} 出 / ${d.totalTokens} 总`
+})
+
+const hasSmartRoutingMeta = computed(() => Boolean(detail.value?.requestedModel))
+
+const routeStrategyText = computed(() => {
+  const raw = detail.value?.routeStrategy
+  if (!raw) return '-'
+  return ROUTE_STRATEGY_LABELS[raw] ? `${ROUTE_STRATEGY_LABELS[raw]} (${raw})` : raw
+})
+
+const routeComplexityMeta = computed(() => {
+  const raw = detail.value?.routeComplexity
+  if (!raw) return null
+  return COMPLEXITY_TIER_META[raw] ?? { label: raw, color: 'default' }
 })
 
 function escapeHtml(s: string): string {
@@ -139,6 +154,38 @@ function handleClose() {
           <div v-if="detail.errorCode" class="info-item">
             <span class="info-label">错误码</span>
             <span class="info-value error">{{ detail.errorCode }}</span>
+          </div>
+        </div>
+
+        <div v-if="hasSmartRoutingMeta" class="routing-card">
+          <div class="routing-card-head">
+            <span class="routing-card-title">智能模型路由决策</span>
+            <span class="routing-alias-flow">
+              <code>{{ detail.requestedModel }}</code>
+              <span class="flow-arrow">→</span>
+              <strong>{{ detail.model }}</strong>
+            </span>
+          </div>
+          <div class="routing-meta-grid">
+            <div class="routing-meta-item">
+              <span class="info-label">生效策略</span>
+              <span class="info-value">{{ routeStrategyText }}</span>
+            </div>
+            <div class="routing-meta-item">
+              <span class="info-label">判定复杂度</span>
+              <span class="info-value">
+                <a-tag v-if="routeComplexityMeta" :color="routeComplexityMeta.color">
+                  {{ routeComplexityMeta.label }}
+                </a-tag>
+                <template v-else>-</template>
+              </span>
+            </div>
+            <div class="routing-meta-item">
+              <span class="info-label">路由决策耗时</span>
+              <span class="info-value">
+                {{ detail.routeLatencyMs != null ? `${detail.routeLatencyMs} ms` : '-' }}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -281,6 +328,74 @@ function handleClose() {
     &.error {
       color: $color-danger;
     }
+  }
+}
+
+.routing-card {
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  border: 1px solid theme-alpha('link', 0.24);
+  border-radius: $radius-button;
+  background: theme-alpha('link', 0.04);
+}
+
+.routing-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.routing-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: $color-primary;
+}
+
+.routing-alias-flow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+
+  code {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: theme-alpha('link', 0.12);
+    color: $color-primary;
+    font-family: 'SF Mono', Consolas, 'Courier New', monospace;
+  }
+
+  .flow-arrow {
+    color: $color-text-secondary;
+  }
+}
+
+.routing-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.routing-meta-item {
+  padding: 10px 12px;
+  border: 1px solid $color-border;
+  border-radius: $radius-button;
+  background: $color-bg;
+
+  .info-label {
+    display: block;
+    font-size: $font-size-caption;
+    color: $color-text-tertiary;
+    margin-bottom: 4px;
+  }
+
+  .info-value {
+    font-size: 13px;
+    font-weight: 500;
+    color: $color-text-primary;
   }
 }
 

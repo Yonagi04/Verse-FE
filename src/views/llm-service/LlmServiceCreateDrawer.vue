@@ -14,6 +14,7 @@ import ModelMetadataFields from './components/ModelMetadataFields.vue'
 import PlaygroundCapabilityFields from './components/PlaygroundCapabilityFields.vue'
 import PricingFormSection from './components/PricingFormSection.vue'
 import { validatePeakPeriods, validateTokenLimits } from '@/utils/peakPeriod'
+import { isReservedRouteAlias } from '@/types/llmRouting'
 import { usePlaygroundStore } from '@/stores/playground'
 import type { LlmServiceAddReqDTO, PricingRequest, TagInfo } from '@/types/llmService'
 
@@ -63,6 +64,14 @@ const rules = {
   name: [
     { required: true, message: '请输入模型注册名称', trigger: 'blur' },
     { max: 20, message: '不超过 20 个字符', trigger: 'blur' },
+    {
+      validator: (_rule: unknown, value: string) => (
+        isReservedRouteAlias(value)
+          ? Promise.reject(new Error('模型名称不能使用系统保留路由别名 auto 或 auto:*'))
+          : Promise.resolve()
+      ),
+      trigger: ['blur', 'change'],
+    },
   ],
   provider: [{ required: true, message: '请选择供应商', trigger: 'change' }],
   apiUrl: [{ required: true, message: '请输入 API 地址', trigger: 'blur' }],
@@ -188,7 +197,7 @@ async function handleCreate() {
           :maxlength="20"
           show-count
         />
-        <div class="form-hint">租户内唯一，选择供应商后会自动添加前缀</div>
+        <div class="form-hint">租户内唯一，选择供应商后会自动添加前缀；不可使用系统保留路由别名 auto 或 auto:*</div>
       </a-form-item>
 
       <a-form-item name="provider" label="供应商">

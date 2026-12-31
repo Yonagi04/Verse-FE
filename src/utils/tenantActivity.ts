@@ -40,6 +40,8 @@ const actionByType: Record<string, string> = {
   LLM_SERVICE_ENABLED: '启用了模型服务',
   LLM_SERVICE_DISABLED: '停用了模型服务',
   LLM_SERVICE_REMOVED: '移除了模型服务',
+  LLM_ROUTING_POLICY_UPDATED: '更新了智能路由策略',
+  LLM_SERVICE_ROUTE_PROFILE_UPDATED: '更新了模型路由画像',
 }
 
 const changedFieldLabels: Record<string, string> = {
@@ -56,6 +58,15 @@ const changedFieldLabels: Record<string, string> = {
   modelName: '模型名称',
   credential: '访问凭据',
   enabled: '启用状态',
+  defaultStrategy: '默认路由策略',
+  weights: '四维评分权重',
+  sessionStickiness: '会话粘性设置',
+  maxFailoverAttempts: '最大故障切换次数',
+  unpricedModelPolicy: '未定价模型策略',
+  shadowModeEnabled: '影子模式',
+  participateInAuto: '参与智能路由',
+  capabilityProfile: '能力画像覆写',
+  priorityBoost: '优先级偏置',
 }
 
 const roleLabels: Record<string, string> = {

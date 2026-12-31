@@ -13,6 +13,7 @@ import ModelMetadataFields from './components/ModelMetadataFields.vue'
 import PlaygroundCapabilityFields from './components/PlaygroundCapabilityFields.vue'
 import PricingFormSection from './components/PricingFormSection.vue'
 import { validatePeakPeriods, validateTokenLimits } from '@/utils/peakPeriod'
+import { isReservedRouteAlias } from '@/types/llmRouting'
 import { usePlaygroundStore } from '@/stores/playground'
 import type { LlmServiceInfo, LlmServiceInfoRespDTO, LlmServiceUpdateReqDTO, PricingRequest, TagInfo } from '@/types/llmService'
 
@@ -69,7 +70,17 @@ const form = reactive({
 })
 
 const rules = {
-  name: [{ max: 20, message: '不超过 20 个字符', trigger: 'blur' }],
+  name: [
+    { max: 20, message: '不超过 20 个字符', trigger: 'blur' },
+    {
+      validator: (_rule: unknown, value: string) => (
+        isReservedRouteAlias(value)
+          ? Promise.reject(new Error('模型名称不能使用系统保留路由别名 auto 或 auto:*'))
+          : Promise.resolve()
+      ),
+      trigger: ['blur', 'change'],
+    },
+  ],
 }
 
 const fallbackOptions = computed(() =>
