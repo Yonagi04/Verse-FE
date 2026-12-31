@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { Modal } from 'ant-design-vue'
-import { PlusOutlined, SettingOutlined, DownloadOutlined, SaveOutlined, CloseOutlined, ExperimentOutlined, SendOutlined, StopOutlined, SearchOutlined, MoreOutlined, DownOutlined, HistoryOutlined, ArrowRightOutlined, CopyOutlined, CodeOutlined, BranchesOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
+import { PlusOutlined, SettingOutlined, DownloadOutlined, SaveOutlined, CloseOutlined, ExperimentOutlined, SendOutlined, StopOutlined, SearchOutlined, MoreOutlined, DownOutlined, HistoryOutlined, ArrowRightOutlined, CopyOutlined, CodeOutlined, BranchesOutlined, ReloadOutlined, ThunderboltOutlined, CheckOutlined } from '@ant-design/icons-vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { costFailureDescription } from '@/utils/playgroundCostError'
 import { COST_STATE_LABELS } from '@/utils/llmCostBudget'
@@ -27,6 +27,22 @@ const libraryTab = ref('sessions'), keyword = ref(''), libraryOpen = ref(false),
 const providerName = (slug: string) => getProviderBySlug(slug)?.displayName || slug
 const configOpen = ref(false), configIndex = ref(0), modelOpen = ref(false), modelIndex = ref(0)
 const modelSearch = ref(''), provider = ref<string>(), capabilityFilter = ref(false)
+const refreshingBudgets = ref(false), budgetRefreshed = ref(false)
+let budgetFeedbackTimer: ReturnType<typeof setTimeout> | undefined
+async function handleRefreshBudgets() {
+  if (refreshingBudgets.value) return
+  clearTimeout(budgetFeedbackTimer)
+  budgetRefreshed.value = false
+  refreshingBudgets.value = true
+  try {
+    await refreshBudgets()
+    budgetRefreshed.value = true
+    budgetFeedbackTimer = setTimeout(() => { budgetRefreshed.value = false }, 1600)
+  } finally {
+    refreshingBudgets.value = false
+  }
+}
+const costStateTone = (state?: string) => state === 'AVAILABLE' ? 'available' : state === 'LIMITED' ? 'limited' : state === 'DISABLED' ? 'disabled' : 'unknown'
 const exportOpen = ref(false), exportInitial = ref<Attempt>(), presetOpen = ref(false), presetResource = ref<WorkbenchResource>()
 const legacyOpen = ref(false), legacyId = ref(''), renameOpen = ref(false), renameValue = ref(''), renameResource = ref<WorkbenchResource>()
 let identity = 0
@@ -34,7 +50,7 @@ const userStore = useUserStore()
 const planStore = useTenantPlanStore()
 const maxPlanLanes = computed(() => planStore.entitlement?.playgroundMaxLanes ?? 3)
 let searchTimer: ReturnType<typeof setTimeout> | undefined
-watch([tenant, () => userStore.user?.userId], () => { identity++; modelOpen.value = exportOpen.value = presetOpen.value = legacyOpen.value = renameOpen.value = configOpen.value = libraryOpen.value = false; keyword.value = ''; configIndex.value = 0; clearTimeout(searchTimer) })
+watch([tenant, () => userStore.user?.userId], () => { identity++; modelOpen.value = exportOpen.value = presetOpen.value = legacyOpen.value = renameOpen.value = configOpen.value = libraryOpen.value = false; keyword.value = ''; configIndex.value = 0; budgetRefreshed.value = false; clearTimeout(searchTimer); clearTimeout(budgetFeedbackTimer) })
 watch(keyword, value => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { void refreshLists(value) }, 250) })
 watch(() => config.value.lanes.length, n => { if (configIndex.value >= n) configIndex.value = 0 })
 const filteredGroups = computed(() => groups.value.filter(g => g.title.toLowerCase().includes(keyword.value.toLowerCase())))
@@ -63,7 +79,7 @@ const maxTokens = computed(() => {
   return values.length && values.every(v => v != null) ? Math.min(...values as number[]) : undefined
 })
 const systemSupported = computed(() => (config.value.synced ? config.value.lanes : [focusedLane.value]).every(l => l && modelFor(l.serviceId)?.capabilities.system))
-function selectModel(index: number) { modelIndex.value = index; modelSearch.value = ''; provider.value = undefined; capabilityFilter.value = false; modelOpen.value = true }
+function selectModel(index: number) { modelIndex.value = index; modelSearch.value = ''; provider.value = undefined; capabilityFilter.value = false; budgetRefreshed.value = false; clearTimeout(budgetFeedbackTimer); modelOpen.value = true }
 async function chooseModel(serviceId: string) {
   if (busy.value) return
   const next = JSON.parse(JSON.stringify(config.value)) as WorkbenchConfig
@@ -124,7 +140,7 @@ const price = (id: string) => {
 function enter(e: KeyboardEvent) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (canSend.value) void send() } }
 function keydown(e: KeyboardEvent) { if (e.key === 'Escape') libraryOpen.value = false; if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); newDraft() } }
 window.addEventListener('keydown', keydown)
-onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); clearTimeout(searchTimer) })
+onBeforeUnmount(() => { window.removeEventListener('keydown', keydown); clearTimeout(searchTimer); clearTimeout(budgetFeedbackTimer) })
 onBeforeRouteLeave(async () => {
   if (!busy.value) return true
   return new Promise<boolean>(resolve => Modal.confirm({ title: '离开将停止当前生成', okText: '停止并离开', cancelText: '继续生成', onOk: async () => { await stopAll(); resolve(true) }, onCancel: () => resolve(false) }))
@@ -257,8 +273,30 @@ onBeforeRouteLeave(async () => {
         </a-form><a-space><a-button :disabled="busy" @click="resetConfig">恢复默认</a-button><a-button type="primary" :disabled="busy" @click="savePreset()">保存预设</a-button></a-space>
       </template>
     </a-drawer>
-    <a-modal v-model:open="modelOpen" :title="modelIndex === config.lanes.length ? '添加模型' : '选择模型'" :width="800" :footer="null">
-      <a-button type="link" @click="refreshBudgets">刷新成本状态</a-button><div class="model-picker-controls"><a-input v-model:value="modelSearch" placeholder="搜索模型、供应商或介绍" allow-clear><template #prefix><SearchOutlined /></template></a-input><a-select v-model:value="provider" allow-clear placeholder="全部供应商" :options="realProviders.map(p => ({label:providerName(p),value:p}))" /><a-checkbox v-model:checked="capabilityFilter">支持数值参数</a-checkbox></div>
+    <a-modal v-model:open="modelOpen" :width="800" :footer="null">
+      <template #title>
+        <div class="picker-modal-header">
+          <div class="picker-modal-title-group">
+            <span>{{ modelIndex === config.lanes.length ? '添加模型' : '选择模型' }}</span>
+            <span class="picker-count-pill">{{ filteredVirtualModels.length + filteredModels.length }} 个可选</span>
+          </div>
+          <a-tooltip title="刷新租户及各模型的最新成本限额状态" placement="bottomRight">
+            <button
+              type="button"
+              class="picker-refresh-btn"
+              :class="{ 'is-refreshing': refreshingBudgets, 'is-refreshed': budgetRefreshed && !refreshingBudgets }"
+              :disabled="refreshingBudgets"
+              aria-label="刷新成本状态"
+              @click="handleRefreshBudgets"
+            >
+              <CheckOutlined v-if="budgetRefreshed && !refreshingBudgets" />
+              <ReloadOutlined v-else :spin="refreshingBudgets" />
+              <span>{{ refreshingBudgets ? '刷新中…' : budgetRefreshed ? '状态已更新' : '刷新成本状态' }}</span>
+            </button>
+          </a-tooltip>
+        </div>
+      </template>
+      <div class="model-picker-controls"><a-input v-model:value="modelSearch" placeholder="搜索模型、供应商或介绍" allow-clear><template #prefix><SearchOutlined /></template></a-input><a-select v-model:value="provider" allow-clear placeholder="全部供应商" :options="realProviders.map(p => ({label:providerName(p),value:p}))" /><a-checkbox v-model:checked="capabilityFilter">支持数值参数</a-checkbox></div>
       <div class="model-list">
         <template v-if="filteredVirtualModels.length">
           <div class="picker-section-title"><ThunderboltOutlined /> 智能路由（每轮自动选模，可与固定模型并排对比）</div>
@@ -267,9 +305,9 @@ onBeforeRouteLeave(async () => {
             <p>{{ m.description || '自动按请求难度、模型能力、成本与延迟动态选择最优模型' }}</p>
             <small>聚合参数能力：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? `Max Token ≤ ${m.capabilities.maxTokens}` : ''].filter(Boolean).join(' / ') || '仅基础对话' }}</small>
           </button>
-          <div v-if="filteredModels.length" class="picker-section-title">租户模型服务</div>
+          <div v-if="filteredModels.length" class="picker-section-title picker-section-title--spaced">租户模型服务</div>
         </template>
-        <button v-for="m in filteredModels" :key="m.serviceId" class="model-card" @click="chooseModel(m.serviceId)"><div class="model-card-heading"><ProviderLogo :slug="m.provider" :size="28" /><strong>{{ m.name }}</strong><span class="model-provider">{{ providerName(m.provider) }}</span><a-tag v-if="config.lanes[modelIndex]?.serviceId === m.serviceId" color="blue">当前模型</a-tag></div><p>{{ m.description || '暂无模型介绍' }}</p><small>上下文 {{ m.contextWindow ? `${m.contextWindow.toLocaleString()} Token` : '未知' }} · {{ price(m.serviceId) }}</small><small>{{ budgetStates[m.serviceId] ? COST_STATE_LABELS[budgetStates[m.serviceId]!] : '成本状态暂不可获取' }}</small><small>参数：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? 'Max Token' : ''].filter(Boolean).join(' / ') || '暂无已确认能力' }}</small></button>
+        <button v-for="m in filteredModels" :key="m.serviceId" class="model-card" @click="chooseModel(m.serviceId)"><div class="model-card-heading"><ProviderLogo :slug="m.provider" :size="28" /><strong>{{ m.name }}</strong><span class="model-provider">{{ providerName(m.provider) }}</span><a-tag v-if="config.lanes[modelIndex]?.serviceId === m.serviceId" color="blue">当前模型</a-tag></div><p>{{ m.description || '暂无模型介绍' }}</p><small>上下文 {{ m.contextWindow ? `${m.contextWindow.toLocaleString()} Token` : '未知' }} · {{ price(m.serviceId) }}</small><small class="model-cost-state" :class="`tone-${costStateTone(budgetStates[m.serviceId])}`"><span class="cost-dot" aria-hidden="true" /><span>{{ budgetStates[m.serviceId] ? COST_STATE_LABELS[budgetStates[m.serviceId]!] : '成本状态暂不可获取' }}</span></small><small>参数：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? 'Max Token' : ''].filter(Boolean).join(' / ') || '暂无已确认能力' }}</small></button>
         <a-empty v-if="!filteredModels.length && !filteredVirtualModels.length" description="没有符合条件的模型" />
       </div>
     </a-modal>
@@ -341,24 +379,30 @@ button:disabled { cursor: not-allowed; }
 .model-select { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 0 8px 0 0; min-width: 0; height: 100%; cursor: pointer; color: $color-text-primary; strong { font-size: 13px; font-weight: 500; max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } > .anticon { font-size: 9px; color: $color-text-secondary; } &:hover strong { color: $color-primary; } }
 .parameter-control { flex-shrink: 0; color: $color-text-secondary; font-size: 12px; }
 .reply-model { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; strong { min-width: 0; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
-.auto-chip-icon, .auto-card-icon, .auto-reply-icon { display: inline-grid; place-items: center; border-radius: 6px; background: rgba(22, 119, 255, 0.12); color: $color-primary; flex-shrink: 0; }
+.auto-chip-icon, .auto-card-icon, .auto-reply-icon { display: inline-grid; place-items: center; border-radius: 6px; background: theme-alpha('link', .12); color: $color-primary; flex-shrink: 0; }
 .auto-chip-icon { width: 22px; height: 22px; font-size: 12px; }
 .auto-card-icon { width: 28px; height: 28px; font-size: 15px; }
 .auto-reply-icon { width: 18px; height: 18px; font-size: 11px; }
-.model-chip.is-auto { border-color: rgba(22, 119, 255, 0.35); }
+.model-chip.is-auto { border-color: theme-alpha('link', .35); }
 .route-mini-tag { margin: 0; font-size: 10px; line-height: 16px; }
 .route-meta-chip { font-size: 11px; color: $color-text-secondary; }
 .route-detail-btn { padding: 0 4px; height: auto; font-size: 11px; }
 .route-decision-panel { margin: -2px 0 12px; padding: 10px 12px; border-radius: $radius-input; background: $color-bg-secondary; border: 1px solid $color-border; display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: $color-text-secondary; }
-.decision-scores { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; strong { color: $color-text-primary; } .failover-note { color: #d97706; } }
+.decision-scores { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; strong { color: $color-text-primary; } .failover-note { color: $color-warning; } }
 .decision-candidates { display: flex; flex-direction: column; gap: 4px; border-top: 1px dashed $color-border; padding-top: 6px; }
 .candidate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; &.selected { color: $color-text-primary; } }
 .cand-name { display: inline-flex; align-items: center; gap: 5px; }
 .cand-score { font-variant-numeric: tabular-nums; }
+.picker-modal-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-right: 36px; min-height: 28px; }
+.picker-modal-title-group { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.picker-count-pill { display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px; background: $color-bg-secondary; border: 1px solid $color-border; color: $color-text-secondary; font-size: 11px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.picker-refresh-btn { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px; border-radius: $radius-button; border: 1px solid $color-border; background: $color-bg-secondary; color: $color-text-secondary; font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; cursor: pointer; flex-shrink: 0; transition: color .15s, border-color .15s, background .15s, opacity .15s; &:hover:not(:disabled) { color: $color-primary; border-color: theme-alpha('link', .35); background: theme-alpha('link', .05); } &.is-refreshing { opacity: .72; } &.is-refreshed { color: $color-success; border-color: theme-alpha('success', .35); background: theme-alpha('success', .06); } }
 .picker-section-title { font-size: 12px; font-weight: 600; color: $color-text-secondary; display: flex; align-items: center; gap: 6px; padding: 4px 2px 0; }
-.auto-model-card { border-color: rgba(22, 119, 255, 0.25); background: rgba(22, 119, 255, 0.02); }
+.picker-section-title--spaced { margin-top: 8px; padding-top: 14px; border-top: 1px solid $color-border; }
+.auto-model-card { border-color: theme-alpha('link', .26); background: theme-alpha('link', .025); }
+.model-card .model-cost-state { display: flex; align-items: center; gap: 6px; .cost-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; background: $color-text-tertiary; } &.tone-available .cost-dot { background: $color-success; } &.tone-limited { color: $color-danger; .cost-dot { background: $color-danger; } } &.tone-unknown .cost-dot { background: $color-warning; } }
 .keyboard-hint { font-size: 10px; color: $color-text-secondary; }
-.model-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; align-items: center; gap: 12px; padding: 8px 0 20px; margin-bottom: 20px; border-bottom: 1px solid $color-border; }
+.model-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) 156px auto; align-items: center; gap: 12px; padding: 6px 0 16px; margin-bottom: 16px; border-bottom: 1px solid $color-border; }
 .model-list { padding: 2px; }
 
 // 中等屏幕将会话列表改为覆盖式导航，为并排模型留出空间。
@@ -388,6 +432,7 @@ button:disabled { cursor: not-allowed; }
   .composer { padding: 10px 16px 16px; }
   .source-note { padding: 6px 16px; }
   .model-picker-controls { grid-template-columns: minmax(0, 1fr); }
+  .picker-modal-header { flex-wrap: wrap; gap: 8px; padding-right: 28px; }
 }
 @media (max-height: 820px) and (min-width: 761px) {
   .welcome { padding-top: 12px; padding-bottom: 12px; h2 { font-size: 24px; } }

@@ -112,12 +112,12 @@ function ratioPercentNumber(ratioStr: string): number {
 </script>
 
 <template>
-  <section class="routing-analytics-card" aria-label="智能模型路由效果与省费分析">
+  <section class="routing-analytics-card" aria-label="智能路由分析">
     <header class="card-header">
       <div class="header-left">
         <span class="title-icon"><ThunderboltOutlined /></span>
         <div>
-          <h3 class="card-title">智能路由效果与参考省费</h3>
+          <h3 class="card-title">智能路由分析</h3>
           <p class="card-subtitle">仅统计生产 API Key 转发流量（已对齐对账口径），不包含 PlayGround 调试流量</p>
         </div>
       </div>
@@ -131,7 +131,7 @@ function ratioPercentNumber(ratioStr: string): number {
       v-if="rangeExceeds90Days"
       type="info"
       show-icon
-      message="智能路由效果分析最多支持近 90 天时间窗"
+      message="智能路由分析最多支持近 90 天时间窗"
       description="当前筛选区间已超出 90 天，请缩短日期范围（如近 7 天或近 30 天）以查看路由占比、复杂度分布与参考省费。"
     />
 
@@ -233,7 +233,7 @@ function ratioPercentNumber(ratioStr: string): number {
       <a-empty
         v-if="!hasRoutedTraffic"
         class="empty-traffic"
-        description="当前时间窗内暂无使用 model=&quot;auto&quot; 的 API 调用"
+        description="当前时间窗内暂无使用智能路由的 API 调用"
       />
 
       <div v-else class="detail-grid">

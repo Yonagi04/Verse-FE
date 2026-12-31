@@ -40,14 +40,16 @@ export function useWorkbench() {
   const canRestorePrompt = computed(() => !!recoverablePrompt.value && !busy.value)
   function restorePrompt() { if (!prompt.value && canRestorePrompt.value) prompt.value = recoverablePrompt.value }
   async function refreshBudgets() {
-    void refreshTenantBudget()
     const t = tenant.value, ticket = revision
     const realModelIds = models.value.filter(m => !m.virtualRoute).slice(0, 100).map(m => m.serviceId)
-    if (!t || !realModelIds.length) return
-    try {
-      const status = await listLlmCostStatuses(t, realModelIds)
-      if (ticket === revision && t === tenant.value) budgetStates.value = Object.fromEntries(status.items.map(item => [item.serviceId, item.budgetState]))
-    } catch { if (ticket === revision) budgetStates.value = {} }
+    const loadModels = async () => {
+      if (!t || !realModelIds.length) return
+      try {
+        const status = await listLlmCostStatuses(t, realModelIds)
+        if (ticket === revision && t === tenant.value) budgetStates.value = Object.fromEntries(status.items.map(item => [item.serviceId, item.budgetState]))
+      } catch { if (ticket === revision) budgetStates.value = {} }
+    }
+    await Promise.allSettled([refreshTenantBudget(), loadModels()])
   }
   let revision = 0, view = 0, pollTimer: ReturnType<typeof setTimeout> | undefined
   let listRevision = 0, listKeyword = ''
