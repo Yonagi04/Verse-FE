@@ -10,6 +10,7 @@ import {
   SettingOutlined,
   SlidersOutlined,
   ExperimentOutlined,
+  LineChartOutlined,
 } from '@ant-design/icons-vue'
 import {
   getLlmRoutePolicy,
@@ -21,6 +22,7 @@ import { useTenantStore } from '@/stores/tenant'
 import { useTenantPlanStore } from '@/stores/tenantPlan'
 import LlmModelRouteProfileModal from './LlmModelRouteProfileModal.vue'
 import LlmRouteSimulatePanel from './LlmRouteSimulatePanel.vue'
+import LlmRouteShadowReportPanel from './LlmRouteShadowReportPanel.vue'
 import {
   CAPABILITY_TIER_LABELS,
   PROFILE_SOURCE_META,
@@ -46,7 +48,7 @@ const emit = defineEmits<{
 const tenantStore = useTenantStore()
 const planStore = useTenantPlanStore()
 
-const activeTab = ref<'policy' | 'models' | 'simulate'>('policy')
+const activeTab = ref<'policy' | 'models' | 'simulate' | 'shadow'>('policy')
 const loading = ref(false)
 const saving = ref(false)
 const loadError = ref('')
@@ -613,6 +615,18 @@ function handleClose() {
           </template>
           <LlmRouteSimulatePanel
             :entitled="policy.entitled"
+            @upgrade="openUpgrade"
+          />
+        </a-tab-pane>
+
+        <a-tab-pane key="shadow">
+          <template #tab>
+            <LineChartOutlined /> 影子评估报表
+          </template>
+          <LlmRouteShadowReportPanel
+            :entitled="policy.entitled"
+            :can-manage="canManage"
+            :active="visible && activeTab === 'shadow'"
             @upgrade="openUpgrade"
           />
         </a-tab-pane>
