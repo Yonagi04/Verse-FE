@@ -36,6 +36,7 @@ import {
 } from '@/utils/usage'
 import UsageSummaryCards from './components/UsageSummaryCards.vue'
 import UsageBudgetStrip from './components/UsageBudgetStrip.vue'
+import UsageRoutingAnalyticsSection from './components/UsageRoutingAnalyticsSection.vue'
 import UsageTrendChart from './components/UsageTrendChart.vue'
 import UsageStructureCard from './components/UsageStructureCard.vue'
 import UsageBreakdownSection from './components/UsageBreakdownSection.vue'
@@ -103,6 +104,7 @@ const exporting = ref<UsageExportType | null>(null)
 const drawerOpen = ref(false)
 const drawerMode = ref<'item' | 'quality'>('item')
 const drawerItem = ref<UsageBreakdownItem | null>(null)
+const routingAnalyticsTick = ref(0)
 
 let reportSequence = 0
 let optionSequence = 0
@@ -424,6 +426,7 @@ function openQualityDetail() {
 }
 
 async function handleManualRefresh() {
+  routingAnalyticsTick.value++
   await Promise.all([load(), loadBudgetStatus()])
   if (!error.value) message.success('已刷新最新统计数据')
 }
@@ -710,6 +713,17 @@ onBeforeUnmount(() => window.clearTimeout(timer))
 
       <!-- 4. 轻量租户预算进度条（启用限额且具备完整视图权限时展示） -->
       <UsageBudgetStrip :status="costStatus" :tenant-id="tenantId" />
+
+      <!-- 4.5 智能模型路由效果与参考省费卡片 -->
+      <UsageRoutingAnalyticsSection
+        :tenant-id="tenantId"
+        :from="params.from"
+        :to="params.to"
+        :user-id="userId"
+        :api-key-id="apiKeyId"
+        :service-id="serviceId"
+        :refresh-tick="routingAnalyticsTick"
+      />
 
       <!-- 5. 8:4 非对称主分析区（左：多指标趋势工作台 / 右：消耗结构分布与一键下钻） -->
       <section class="analytics-grid">
