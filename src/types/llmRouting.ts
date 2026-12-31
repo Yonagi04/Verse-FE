@@ -310,3 +310,141 @@ export function formatEstimatedCostFen(costFen: number | null, unpriced: boolean
   if (yuan < 0.0001) return `< ¥0.0001`
   return `¥${yuan.toFixed(4)}`
 }
+
+/** GET /api/v1/llm-routing/analytics 响应 DTO */
+export interface LlmRouteAnalyticsRespDTO {
+  entitled: boolean
+  canReadAll: boolean
+  from: string | null
+  to: string | null
+  windowDays: number
+  maxSupportedDays: number
+  summary: {
+    totalApiRequests: number
+    routedRequests: number
+    autoRatio: string
+    routedSuccessRequests: number
+    routedFailedRequests: number
+    routedInputTokens: number
+    routedOutputTokens: number
+    routedTotalTokens: number
+    routedActualCostFen: string
+    pricedRoutedRequests: number
+    unpricedRoutedRequests: number
+  } | null
+  savings: {
+    available: boolean
+    unavailableReason: string | null
+    baselineServiceId: string | null
+    baselineModelAlias: string | null
+    baselineProvider: string | null
+    pricedTokenRequests: number
+    baselineEstimatedCostFen: string | null
+    actualPricedTokenCostFen: string | null
+    estimatedSavingsFen: string | null
+    savingsRate: string | null
+    methodologyNote: string | null
+  } | null
+  auditMetrics: {
+    auditEnabled: boolean
+    auditRetentionDays: number
+    auditWindowClipped: boolean
+    auditSampleCount: number
+    avgRouteLatencyMs: number | null
+    maxRouteLatencyMs: number | null
+    complexityDistribution: Array<{
+      complexityTier: string
+      requestCount: number
+      ratio: string
+    }>
+  } | null
+  strategyDistribution: Array<{
+    strategy: string
+    requestCount: number
+    ratio: string
+    totalTokens: number
+    actualCostFen: string
+  }>
+  routedModels: Array<{
+    serviceId: string
+    modelAlias: string
+    provider: string | null
+    requestCount: number
+    ratio: string
+    totalTokens: number
+    actualCostFen: string
+  }>
+  dailyTrend: Array<{
+    date: string
+    totalApiRequests: number
+    routedRequests: number
+    routedActualCostFen: string
+    baselineEstimatedCostFen: string | null
+    estimatedSavingsFen: string | null
+  }>
+}
+
+/** GET /api/v1/llm-routing/shadow-report 响应 DTO */
+export interface LlmRouteShadowReportRespDTO {
+  entitled: boolean
+  routingEnabled: boolean
+  shadowModeEnabled: boolean
+  sampleRate: number
+  windowDays: number
+  degraded: boolean
+  totalSamples: number
+  matchedSamples: number
+  divergedSamples: number
+  divergenceRate: string
+  pricedSamples: number
+  sampledActualCostFen: string
+  sampledShadowCostFen: string
+  sampledSavingsFen: string
+  estimatedSavingsRate: string
+  avgRouteLatencyMs: number | null
+  complexityDistribution: Array<{
+    complexityTier: string
+    sampleCount: number
+    ratio: string
+  }>
+  topTransitions: Array<{
+    otherBucket: boolean
+    actualServiceId: string | null
+    actualModelAlias: string
+    actualProvider: string | null
+    shadowServiceId: string | null
+    shadowModelAlias: string
+    shadowProvider: string | null
+    sampleCount: number
+    ratio: string
+    sampledActualCostFen: string
+    sampledShadowCostFen: string
+    sampledSavingsFen: string
+  }>
+  dailyTrend: Array<{
+    date: string
+    samples: number
+    divergedSamples: number
+    sampledSavingsFen: string
+  }>
+}
+
+/** 将十进制分字符串格式化为人民币元展示文案（支持负值） */
+export function formatFenStringToYuan(fenStr: string | null | undefined): string {
+  if (fenStr == null || fenStr === '') return '¥0.00'
+  const val = Number(fenStr)
+  if (!Number.isFinite(val)) return '¥0.00'
+  const sign = val < 0 ? '-' : ''
+  const absYuan = Math.abs(val) / 100
+  if (absYuan === 0) return '¥0.00'
+  if (absYuan < 0.01) return `${sign}¥${absYuan.toFixed(4)}`
+  return `${sign}¥${absYuan.toFixed(2)}`
+}
+
+/** 将 0~1（或可为负）比率字符串格式化为百分比 */
+export function formatRatioPercent(ratioStr: string | null | undefined): string {
+  if (ratioStr == null || ratioStr === '') return '0%'
+  const val = Number(ratioStr)
+  if (!Number.isFinite(val)) return '0%'
+  return `${(val * 100).toFixed(1)}%`
+}

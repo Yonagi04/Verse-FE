@@ -1,8 +1,10 @@
 import type { AxiosRequestConfig } from 'axios'
 import http from './request'
 import type {
+  LlmRouteAnalyticsRespDTO,
   LlmRoutePolicyRespDTO,
   LlmRoutePolicyUpdateReqDTO,
+  LlmRouteShadowReportRespDTO,
   LlmRouteSimulateReqDTO,
   LlmRouteSimulateRespDTO,
   LlmServiceRouteProfileUpdateReqDTO,
@@ -36,4 +38,35 @@ export function simulateLlmRoute(
   config?: AxiosRequestConfig,
 ): Promise<LlmRouteSimulateRespDTO> {
   return http.post('/llm-routing/simulate', params, config)
+}
+
+/** 查询当前租户指定时间窗内的智能路由效果与参考旗舰省费分析 */
+export function getLlmRouteAnalytics(
+  params?: {
+    from?: string
+    to?: string
+    userId?: string
+    apiKeyId?: string
+    serviceId?: string
+  },
+  config?: AxiosRequestConfig,
+): Promise<LlmRouteAnalyticsRespDTO> {
+  const reqConfig: AxiosRequestConfig = { ...config, params }
+  return http.get('/llm-routing/analytics', reqConfig)
+}
+
+/** 查询当前租户近 N（1~30）天影子模式滚动评估报表 */
+export function getLlmRouteShadowReport(
+  days = 7,
+  config?: AxiosRequestConfig,
+): Promise<LlmRouteShadowReportRespDTO> {
+  const reqConfig: AxiosRequestConfig = { ...config, params: { days } }
+  return http.get('/llm-routing/shadow-report', reqConfig)
+}
+
+/** 重置当前租户影子模式滚动评估统计（仅管理员 + 标准版/尊享版） */
+export function resetLlmRouteShadowReport(
+  config?: AxiosRequestConfig,
+): Promise<boolean> {
+  return http.post('/llm-routing/shadow-report/reset', null, config)
 }
