@@ -324,7 +324,7 @@ function tierHighlights(item: TenantPlanCatalogItem): string[] {
     return [
       `团队扩展至 ${e.maxMembers} 名成员 · 额外 ${e.maxAdmins} 位管理员 · 加入审批与自定义 Logo`,
       `${e.maxLlmServices} 个模型服务 · 多模态与重排（媒体 ${formatBytesMb(e.maxMediaBytes)} / 图片 ${formatBytesMb(e.maxImageJsonBytes)}）`,
-      `${e.maxApiKeys} 个活跃 API Key · ${e.maxRpm.toLocaleString('zh-CN')} RPM / ${(e.maxTpm / 1_000_000).toLocaleString('zh-CN')}M TPM · Fallback 与模型级限流`,
+      `${e.maxApiKeys} 个活跃 API Key · ${e.maxRpm.toLocaleString('zh-CN')} RPM / ${(e.maxTpm / 1_000_000).toLocaleString('zh-CN')}M TPM · Fallback 与模型级限流 · 智能模型路由（model="auto"）`,
       `租户月度成本预算拦截 · 站内信 + 邮件预警 · 每日自动对账（${e.reconciliationRetentionDays} 天）`,
       `近 ${e.usageMaxRangeDays} 天全粒度用量与汇总导出 · ${e.auditRetentionDays} 天 S3 审计 · ${e.activityRetentionDays} 天动态`,
       `PlayGround ${e.playgroundMaxLanes} 栏并行对比 · 每人 ${e.playgroundMaxPresetsPerMember} 个预设 · 版本恢复与 Fork`,
@@ -333,7 +333,7 @@ function tierHighlights(item: TenantPlanCatalogItem): string[] {
   return [
     `团队扩展至 ${e.maxMembers} 名成员 · 不限管理员人数 · 自定义 Logo 与 Banner`,
     `${e.maxLlmServices} 个模型服务 · Azure OpenAI / AWS Bedrock · 全载荷媒体（${formatBytesMb(e.maxMediaBytes)} / ${formatBytesMb(e.maxImageJsonBytes)}）`,
-    `${e.maxApiKeys} 个活跃 API Key · ${e.maxRpm.toLocaleString('zh-CN')} RPM / ${(e.maxTpm / 1_000_000).toLocaleString('zh-CN')}M TPM · 高峰/低谷分时段定价`,
+    `${e.maxApiKeys} 个活跃 API Key · ${e.maxRpm.toLocaleString('zh-CN')} RPM / ${(e.maxTpm / 1_000_000).toLocaleString('zh-CN')}M TPM · 高峰/低谷分时段定价 · 智能模型路由（model="auto"）`,
     `租户日/周/月全周期预算拦截 · 站内信 + 邮件 + 短信预警与自动对账（${e.reconciliationRetentionDays} 天）`,
     `近 ${e.usageMaxRangeDays} 天用量回溯与 RAW 逐请求导出 · ${e.auditRetentionDays} 天 S3 审计 · ${e.activityRetentionDays} 天动态`,
     `PlayGround ${e.playgroundMaxLanes} 栏并行对比 · 每人 ${e.playgroundMaxPresetsPerMember} 个预设（${e.playgroundRpm} RPM / ${e.playgroundRph} RPH）`,
@@ -412,6 +412,7 @@ const comparisonDomains: ComparisonDomain[] = [
       { label: '多模态（图片/语音/转写）与 Rerank', render: (e) => (e.multimodalEnabled ? `开放（媒体 ${formatBytesMb(e.maxMediaBytes)} / 图片 ${formatBytesMb(e.maxImageJsonBytes)}）` : '不支持') },
       { label: '企业云协议（Azure / Bedrock）', render: (e) => (e.enterpriseCloudProtocolEnabled ? '支持' : '不支持') },
       { label: 'Fallback 备用模型切换', render: (e) => (e.fallbackEnabled ? '支持' : '不支持') },
+      { label: '智能模型路由（model="auto"）', render: (e) => (e.smartRoutingEnabled ? '开放（策略路由 / 画像覆写 / 模拟调试）' : '不支持') },
       { label: '高峰 / 低谷分时段定价', render: (e) => (e.peakPricingEnabled ? '支持' : '仅基础价') },
     ],
   },

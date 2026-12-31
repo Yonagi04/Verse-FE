@@ -31,6 +31,7 @@ export interface TenantPlanEntitlement {
   openRouterRerankEnabled: boolean
   enterpriseCloudProtocolEnabled: boolean
   fallbackEnabled: boolean
+  smartRoutingEnabled: boolean
   peakPricingEnabled: boolean
   maxApiKeys: number
   maxRpm: number
