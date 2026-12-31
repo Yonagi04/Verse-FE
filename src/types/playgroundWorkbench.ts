@@ -28,6 +28,8 @@ export interface RoutingDecision {
   capabilityScore: number; costScore: number; latencyScore: number; availabilityScore: number
   totalScore: number; estimatedCostFen?: number | null; unpriced: boolean; qualityGateRelaxed: boolean
   rejectedCount: number; topCandidates: RouteCandidateBrief[]
+  classificationSource?: string | null; classifyLatencyMs?: number | null
+  semanticTopSimilarity?: number | null; semanticMatchedCategory?: string | null
 }
 export interface Attempt {
   attemptId: string; groupId: string; roundId: string; roundNo: number; laneId: string; attemptNo: number; requestId: string

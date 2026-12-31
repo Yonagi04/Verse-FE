@@ -13,7 +13,7 @@ import type { Attempt, WorkbenchConfig, WorkbenchResource } from '@/types/playgr
 import { copyWorkbenchText } from '@/utils/playgroundExport'
 import ProviderLogo from '@/components/ProviderLogo.vue'
 import { getProviderBySlug } from '@/constants/providers'
-import { COMPLEXITY_TIER_META, ROUTE_STRATEGY_LABELS, formatEstimatedCostFen } from '@/types/llmRouting'
+import { CLASSIFICATION_SOURCE_META, COMPLEXITY_TIER_META, ROUTE_STRATEGY_LABELS, formatEstimatedCostFen } from '@/types/llmRouting'
 import MarkdownReply from './MarkdownReply.vue'
 import ExportDialog from './ExportDialog.vue'
 import PresetDialog from './PresetDialog.vue'
@@ -63,6 +63,7 @@ const expandedDecisions = ref<Record<string, boolean>>({})
 function toggleDecision(attemptId: string) { expandedDecisions.value[attemptId] = !expandedDecisions.value[attemptId] }
 const routeTierMeta = (tier: string) => COMPLEXITY_TIER_META[tier] ?? { label: tier, color: 'default' }
 const routeStrategyText = (s: string) => ROUTE_STRATEGY_LABELS[s] ?? s
+const routeSourceMeta = (src?: string | null) => src ? (CLASSIFICATION_SOURCE_META[src] ?? { label: src, color: 'default' }) : null
 const laneNames = computed(() => config.value.lanes.map((l, i) => `配置 ${String.fromCharCode(65 + i)} · ${modelFor(l.serviceId)?.name || '模型已失效'}`))
 const focusedLane = computed(() => config.value.lanes[configIndex.value])
 const statusLabel = (status: string) => ({ PENDING: '等待', STREAMING: '生成中', STOPPING: '停止中', COMPLETED: '完成', STOPPED: '已停止', FAILED: '失败' }[status] || status)
@@ -225,6 +226,21 @@ onBeforeRouteLeave(async () => {
                         <span>可用 {{ a.snapshot.routingDecision.availabilityScore.toFixed(2) }}</span>
                         <strong>总分 {{ a.snapshot.routingDecision.totalScore.toFixed(3) }}</strong>
                         <span v-if="a.snapshot.routingDecision.attemptIndex > 1" class="failover-note">第 {{ a.snapshot.routingDecision.attemptIndex }} 候选命中</span>
+                      </div>
+                      <div
+                        v-if="a.snapshot.routingDecision.classificationSource || a.snapshot.routingDecision.classifyLatencyMs != null || a.snapshot.routingDecision.semanticMatchedCategory"
+                        class="decision-classifier"
+                      >
+                        <a-tag
+                          v-if="routeSourceMeta(a.snapshot.routingDecision.classificationSource)"
+                          :color="routeSourceMeta(a.snapshot.routingDecision.classificationSource)!.color"
+                          class="route-mini-tag"
+                        >{{ routeSourceMeta(a.snapshot.routingDecision.classificationSource)!.label }}</a-tag>
+                        <span v-if="a.snapshot.routingDecision.classifyLatencyMs != null">分类 {{ a.snapshot.routingDecision.classifyLatencyMs }}ms</span>
+                        <span v-if="a.snapshot.routingDecision.semanticMatchedCategory">
+                          语义类目 <strong>{{ a.snapshot.routingDecision.semanticMatchedCategory }}</strong>
+                          <template v-if="a.snapshot.routingDecision.semanticTopSimilarity != null">（相似度 {{ Math.round(a.snapshot.routingDecision.semanticTopSimilarity * 100) }}%）</template>
+                        </span>
                       </div>
                       <div v-if="a.snapshot.routingDecision.topCandidates?.length" class="decision-candidates">
                         <div v-for="c in a.snapshot.routingDecision.topCandidates" :key="`${c.serviceId ?? c.modelAlias}`" class="candidate-row" :class="{ selected: c.selected }">
@@ -389,6 +405,7 @@ button:disabled { cursor: not-allowed; }
 .route-detail-btn { padding: 0 4px; height: auto; font-size: 11px; }
 .route-decision-panel { margin: -2px 0 12px; padding: 10px 12px; border-radius: $radius-input; background: $color-bg-secondary; border: 1px solid $color-border; display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: $color-text-secondary; }
 .decision-scores { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; strong { color: $color-text-primary; } .failover-note { color: $color-warning; } }
+.decision-classifier { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 6px; border-top: 1px dashed $color-border; strong { color: $color-text-primary; font-weight: 500; } }
 .decision-candidates { display: flex; flex-direction: column; gap: 4px; border-top: 1px dashed $color-border; padding-top: 6px; }
 .candidate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; &.selected { color: $color-text-primary; } }
 .cand-name { display: inline-flex; align-items: center; gap: 5px; }
