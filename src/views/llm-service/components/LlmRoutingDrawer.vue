@@ -278,7 +278,7 @@ function handleClose() {
 <template>
   <a-drawer
     :open="visible"
-    title="智能模型路由（model=&quot;auto&quot;）"
+    title="智能模型路由"
     width="min(860px, 100vw)"
     :mask-closable="false"
     @close="handleClose"
