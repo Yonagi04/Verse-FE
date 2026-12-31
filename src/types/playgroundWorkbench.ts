@@ -8,6 +8,7 @@ export interface WorkbenchModel {
   serviceId: string; name: string; provider: string; description?: string; contextWindow?: number
   capabilities: { system: boolean; temperature?: ParameterRange; topP?: ParameterRange; maxTokens?: number }
   pricing?: { currency: string; billingMode: string; inputPriceFen?: number; outputPriceFen?: number; requestPriceFen?: number; periodType: string }
+  virtualRoute?: boolean; routeStrategy?: string
 }
 export interface PresetVersion { number: number; createdAt: string; config: WorkbenchConfig }
 export interface WorkbenchResource {
@@ -17,12 +18,31 @@ export interface WorkbenchResource {
 }
 export interface ChatMessage { role: string; content: string }
 export interface ChatRequest { model: string; messages: ChatMessage[]; stream: boolean; temperature?: number; top_p?: number; max_tokens?: number }
+export interface RouteCandidateBrief {
+  serviceId?: string; modelAlias: string; provider?: string; totalScore: number; estimatedCostFen?: number | null; selected: boolean
+}
+export interface RoutingDecision {
+  requestedModel: string; effectiveStrategy: string; complexityTier: string; taskDomain: string
+  confidence: number; escalated: boolean; routeLatencyMs: number; attemptIndex: number
+  actualServiceId?: string; actualModelAlias: string; actualProvider?: string; actualModelName?: string
+  capabilityScore: number; costScore: number; latencyScore: number; availabilityScore: number
+  totalScore: number; estimatedCostFen?: number | null; unpriced: boolean; qualityGateRelaxed: boolean
+  rejectedCount: number; topCandidates: RouteCandidateBrief[]
+}
 export interface Attempt {
   attemptId: string; groupId: string; roundId: string; roundNo: number; laneId: string; attemptNo: number; requestId: string
   serviceId: string; prompt: string; reply: string; status: 'PENDING' | 'STREAMING' | 'STOPPING' | 'COMPLETED' | 'STOPPED' | 'FAILED'
-  snapshot: { request?: ChatRequest; config: RunConfig; modelName: string; provider?: string; presetId?: string; presetVersion?: number }
+  snapshot: {
+    request?: ChatRequest; config: RunConfig; modelName: string; provider?: string; presetId?: string; presetVersion?: number
+    autoRouted?: boolean; requestedModel?: string; routingDecision?: RoutingDecision
+  }
   error?: { code: string; message: string; reason?: string; retryAfterSeconds?: number; data?: unknown; httpStatus?: number }
   metrics: { inputTokens?: number; outputTokens?: number; firstContentMs?: number; durationMs?: number; evidence: string; costStatus: string; costFen?: number; currency?: string }
   createdAt: string; finishedAt?: string
 }
-export type WorkbenchEvent = { type: 'accepted' | 'delta'; attemptId: string; requestId?: string; text?: string } | (Attempt & { type: 'completed' | 'error' })
+export type WorkbenchEvent =
+  | {
+      type: 'accepted' | 'delta'; attemptId: string; requestId?: string; text?: string
+      actualServiceId?: string; actualModelName?: string; actualProvider?: string; routingDecision?: RoutingDecision
+    }
+  | (Attempt & { type: 'completed' | 'error' })

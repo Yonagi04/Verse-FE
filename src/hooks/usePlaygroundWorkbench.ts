@@ -42,9 +42,10 @@ export function useWorkbench() {
   async function refreshBudgets() {
     void refreshTenantBudget()
     const t = tenant.value, ticket = revision
-    if (!t || !models.value.length) return
+    const realModelIds = models.value.filter(m => !m.virtualRoute).slice(0, 100).map(m => m.serviceId)
+    if (!t || !realModelIds.length) return
     try {
-      const status = await listLlmCostStatuses(t, models.value.slice(0, 100).map(m => m.serviceId))
+      const status = await listLlmCostStatuses(t, realModelIds)
       if (ticket === revision && t === tenant.value) budgetStates.value = Object.fromEntries(status.items.map(item => [item.serviceId, item.budgetState]))
     } catch { if (ticket === revision) budgetStates.value = {} }
   }
@@ -57,7 +58,8 @@ export function useWorkbench() {
   const attempts = computed(() => active.value?.attempts || [])
   const busy = computed(() => working.value || !!active.value?.generating || attempts.value.some(isActive))
   const modelFor = (id: string) => models.value.find(m => m.serviceId === id)
-  const lane = (model?: string): Lane => ({ laneId: crypto.randomUUID(), serviceId: model || models.value[0]?.serviceId || '', config: { system: '' } })
+  const defaultRealModelId = () => models.value.find(m => !m.virtualRoute)?.serviceId || models.value[0]?.serviceId || ''
+  const lane = (model?: string): Lane => ({ laneId: crypto.randomUUID(), serviceId: model || defaultRealModelId(), config: { system: '' } })
   const roundNumbers = computed(() => [...new Set(attempts.value.map(a => a.roundNo))].sort((a, b) => a - b))
   const source = computed(() => active.value?.payload.source)
   const validation = computed(() => {
@@ -158,7 +160,13 @@ export function useWorkbench() {
         if (ticket !== revision || screen !== view) return
         const item = attempts.value.find(x => x.attemptId === a.attemptId)
         if (!item) return
-        if (e.type === 'accepted') item.status = 'STREAMING'
+        if (e.type === 'accepted') {
+          item.status = 'STREAMING'
+          if (e.actualServiceId) item.serviceId = e.actualServiceId
+          if (e.actualModelName) item.snapshot.modelName = e.actualModelName
+          if (e.actualProvider) item.snapshot.provider = e.actualProvider
+          if (e.routingDecision) item.snapshot.routingDecision = e.routingDecision
+        }
         else if (e.type === 'delta') { item.reply += e.text || ''; item.status = 'STREAMING' }
         else { Object.assign(item, e); if (e.type === 'error' && isCostFailure(e.error?.code)) { recoverablePrompt.value = item.prompt; void refreshBudgets() } }
       })
@@ -259,7 +267,7 @@ export function useWorkbench() {
       if (completed) messages.push({ role: 'user', content: completed.prompt }, { role: 'assistant', content: completed.reply })
     }
     messages.push({ role: 'user', content: prompt.value.trim() || '在这里输入你的问题' })
-    const r: ChatRequest = { model: m.name, messages, stream: true }
+    const r: ChatRequest = { model: m.virtualRoute ? m.serviceId : m.name, messages, stream: true }
     if (l.config.temperature != null) r.temperature = l.config.temperature
     if (l.config.topP != null) r.top_p = l.config.topP
     if (l.config.maxTokens != null) r.max_tokens = l.config.maxTokens

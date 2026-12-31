@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch, onBeforeUnmount } from 'vue'
 import { Modal } from 'ant-design-vue'
-import { PlusOutlined, SettingOutlined, DownloadOutlined, SaveOutlined, CloseOutlined, ExperimentOutlined, SendOutlined, StopOutlined, SearchOutlined, MoreOutlined, DownOutlined, HistoryOutlined, ArrowRightOutlined, CopyOutlined, CodeOutlined, BranchesOutlined, ReloadOutlined } from '@ant-design/icons-vue'
+import { PlusOutlined, SettingOutlined, DownloadOutlined, SaveOutlined, CloseOutlined, ExperimentOutlined, SendOutlined, StopOutlined, SearchOutlined, MoreOutlined, DownOutlined, HistoryOutlined, ArrowRightOutlined, CopyOutlined, CodeOutlined, BranchesOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { costFailureDescription } from '@/utils/playgroundCostError'
 import { COST_STATE_LABELS } from '@/utils/llmCostBudget'
@@ -13,6 +13,7 @@ import type { Attempt, WorkbenchConfig, WorkbenchResource } from '@/types/playgr
 import { copyWorkbenchText } from '@/utils/playgroundExport'
 import ProviderLogo from '@/components/ProviderLogo.vue'
 import { getProviderBySlug } from '@/constants/providers'
+import { COMPLEXITY_TIER_META, ROUTE_STRATEGY_LABELS, formatEstimatedCostFen } from '@/types/llmRouting'
 import MarkdownReply from './MarkdownReply.vue'
 import ExportDialog from './ExportDialog.vue'
 import PresetDialog from './PresetDialog.vue'
@@ -39,7 +40,13 @@ watch(() => config.value.lanes.length, n => { if (configIndex.value >= n) config
 const filteredGroups = computed(() => groups.value.filter(g => g.title.toLowerCase().includes(keyword.value.toLowerCase())))
 const filteredPresets = computed(() => presets.value.filter(p => `${p.title} ${p.description || ''}`.toLowerCase().includes(keyword.value.toLowerCase())))
 const filteredLegacy = computed(() => legacy.value.filter(s => s.title.toLowerCase().includes(keyword.value.toLowerCase())))
-const filteredModels = computed(() => models.value.filter(m => `${m.name} ${m.provider} ${m.description || ''}`.toLowerCase().includes(modelSearch.value.toLowerCase()) && (!provider.value || m.provider === provider.value) && (!capabilityFilter.value || m.capabilities.temperature && m.capabilities.topP)))
+const filteredModels = computed(() => models.value.filter(m => !m.virtualRoute && `${m.name} ${m.provider} ${m.description || ''}`.toLowerCase().includes(modelSearch.value.toLowerCase()) && (!provider.value || m.provider === provider.value) && (!capabilityFilter.value || m.capabilities.temperature && m.capabilities.topP)))
+const filteredVirtualModels = computed(() => models.value.filter(m => m.virtualRoute && !provider.value && `${m.name} ${m.serviceId} ${m.description || ''}`.toLowerCase().includes(modelSearch.value.toLowerCase()) && (!capabilityFilter.value || m.capabilities.temperature && m.capabilities.topP)))
+const realProviders = computed(() => [...new Set(models.value.filter(m => !m.virtualRoute).map(m => m.provider))])
+const expandedDecisions = ref<Record<string, boolean>>({})
+function toggleDecision(attemptId: string) { expandedDecisions.value[attemptId] = !expandedDecisions.value[attemptId] }
+const routeTierMeta = (tier: string) => COMPLEXITY_TIER_META[tier] ?? { label: tier, color: 'default' }
+const routeStrategyText = (s: string) => ROUTE_STRATEGY_LABELS[s] ?? s
 const laneNames = computed(() => config.value.lanes.map((l, i) => `配置 ${String.fromCharCode(65 + i)} · ${modelFor(l.serviceId)?.name || '模型已失效'}`))
 const focusedLane = computed(() => config.value.lanes[configIndex.value])
 const statusLabel = (status: string) => ({ PENDING: '等待', STREAMING: '生成中', STOPPING: '停止中', COMPLETED: '完成', STOPPED: '已停止', FAILED: '失败' }[status] || status)
@@ -161,8 +168,8 @@ onBeforeRouteLeave(async () => {
           <div v-if="models.length" class="model-toolbar" aria-label="已选模型">
             <div class="selected-models">
               <a-tooltip title="添加模型"><a-button class="add-lane" aria-label="添加模型" :disabled="busy || config.lanes.length >= 3" @click="addLane"><PlusOutlined /></a-button></a-tooltip>
-              <div v-for="(l, i) in config.lanes" :key="l.laneId" class="model-chip">
-                <button class="model-select" :disabled="busy" :aria-label="`选择模型 ${String.fromCharCode(65 + i)}`" @click="selectModel(i)"><ProviderLogo v-if="modelFor(l.serviceId)" :slug="modelFor(l.serviceId)!.provider" :size="22" /><span v-if="config.lanes.length > 1" class="lane-badge">{{ String.fromCharCode(65 + i) }}</span><strong>{{ modelFor(l.serviceId)?.name || '模型已失效，请替换' }}</strong><DownOutlined /></button>
+              <div v-for="(l, i) in config.lanes" :key="l.laneId" class="model-chip" :class="{ 'is-auto': modelFor(l.serviceId)?.virtualRoute }">
+                <button class="model-select" :disabled="busy" :aria-label="`选择模型 ${String.fromCharCode(65 + i)}`" @click="selectModel(i)"><span v-if="modelFor(l.serviceId)?.virtualRoute" class="auto-chip-icon"><ThunderboltOutlined /></span><ProviderLogo v-else-if="modelFor(l.serviceId)" :slug="modelFor(l.serviceId)!.provider" :size="22" /><span v-if="config.lanes.length > 1" class="lane-badge">{{ String.fromCharCode(65 + i) }}</span><strong>{{ modelFor(l.serviceId)?.name || '模型已失效，请替换' }}</strong><DownOutlined /></button>
                 <a-button v-if="config.lanes.length > 1" type="text" size="small" :disabled="busy" :aria-label="`移除模型 ${String.fromCharCode(65 + i)}`" @click="removeLane(i)"><CloseOutlined /></a-button>
               </div>
             </div>
@@ -182,7 +189,34 @@ onBeforeRouteLeave(async () => {
               <div class="lane-grid result-grid">
                 <div v-for="(l, i) in config.lanes" :key="l.laneId" class="result-cell">
                   <template v-for="a in [picked(n, l.laneId)]" :key="a?.attemptId"><template v-if="a">
-                    <div v-if="config.lanes.length > 1" class="reply-model"><span class="lane-badge">{{ String.fromCharCode(65 + i) }}</span><strong>{{ a.snapshot.modelName }}</strong></div>
+                    <div v-if="config.lanes.length > 1 || a.snapshot.autoRouted || a.snapshot.routingDecision" class="reply-model">
+                      <span v-if="config.lanes.length > 1" class="lane-badge">{{ String.fromCharCode(65 + i) }}</span>
+                      <span v-if="a.snapshot.autoRouted || a.snapshot.routingDecision" class="auto-reply-icon"><ThunderboltOutlined /></span>
+                      <ProviderLogo v-if="a.snapshot.routingDecision?.actualProvider" :slug="a.snapshot.routingDecision.actualProvider" :size="16" />
+                      <strong>{{ a.snapshot.routingDecision ? a.snapshot.routingDecision.actualModelAlias : a.snapshot.modelName }}</strong>
+                      <template v-if="a.snapshot.routingDecision">
+                        <a-tag :color="routeTierMeta(a.snapshot.routingDecision.complexityTier).color" class="route-mini-tag">{{ routeTierMeta(a.snapshot.routingDecision.complexityTier).label }}</a-tag>
+                        <span class="route-meta-chip">{{ routeStrategyText(a.snapshot.routingDecision.effectiveStrategy) }} · {{ a.snapshot.routingDecision.routeLatencyMs }}ms</span>
+                        <a-button type="link" size="small" class="route-detail-btn" @click="toggleDecision(a.attemptId)">{{ expandedDecisions[a.attemptId] ? '收起决策' : '决策详情' }}</a-button>
+                      </template>
+                    </div>
+                    <div v-if="a.snapshot.routingDecision && expandedDecisions[a.attemptId]" class="route-decision-panel">
+                      <div class="decision-scores">
+                        <span>请求别名 <code>{{ a.snapshot.routingDecision.requestedModel }}</code></span>
+                        <span>能力 {{ a.snapshot.routingDecision.capabilityScore.toFixed(2) }}</span>
+                        <span>成本 {{ a.snapshot.routingDecision.costScore.toFixed(2) }}</span>
+                        <span>延迟 {{ a.snapshot.routingDecision.latencyScore.toFixed(2) }}</span>
+                        <span>可用 {{ a.snapshot.routingDecision.availabilityScore.toFixed(2) }}</span>
+                        <strong>总分 {{ a.snapshot.routingDecision.totalScore.toFixed(3) }}</strong>
+                        <span v-if="a.snapshot.routingDecision.attemptIndex > 1" class="failover-note">第 {{ a.snapshot.routingDecision.attemptIndex }} 候选命中</span>
+                      </div>
+                      <div v-if="a.snapshot.routingDecision.topCandidates?.length" class="decision-candidates">
+                        <div v-for="c in a.snapshot.routingDecision.topCandidates" :key="`${c.serviceId ?? c.modelAlias}`" class="candidate-row" :class="{ selected: c.selected }">
+                          <span class="cand-name"><ProviderLogo v-if="c.provider" :slug="c.provider" :size="14" /><strong>{{ c.modelAlias }}</strong><a-tag v-if="c.selected" color="blue" class="route-mini-tag">命中</a-tag></span>
+                          <span class="cand-score">得分 {{ c.totalScore.toFixed(3) }} · {{ formatEstimatedCostFen(c.estimatedCostFen ?? null, c.estimatedCostFen == null) }}</span>
+                        </div>
+                      </div>
+                    </div>
                     <div v-if="a.status !== 'COMPLETED' || attempts.filter(x => x.roundNo === n && x.laneId === l.laneId).length > 1" class="result-status"><a-tag v-if="a.status !== 'COMPLETED'" :color="a.status === 'FAILED' ? 'error' : undefined">{{ statusLabel(a.status) }}</a-tag><a-select v-if="attempts.filter(x => x.roundNo === n && x.laneId === l.laneId).length > 1" :value="a.attemptId" size="small" :options="attempts.filter(x => x.roundNo === n && x.laneId === l.laneId).map(x => ({ value: x.attemptId, label: `尝试 ${x.attemptNo} · ${statusLabel(x.status)}` }))" @update:value="selectedAttempts[`${n}:${l.laneId}`] = $event" /></div>
                     <MarkdownReply v-if="a.reply" :text="a.reply" /><div v-else class="waiting">{{ ['PENDING','STREAMING'].includes(a.status) ? '等待模型内容…' : '没有生成内容' }}</div>
                     <a-alert v-if="a.error" :message="a.error.message" :description="costFailureDescription(a.error.code, a.error.data) || (a.error.retryAfterSeconds ? `可在 ${a.error.retryAfterSeconds} 秒后重试` : undefined)" type="error" show-icon />
@@ -224,8 +258,21 @@ onBeforeRouteLeave(async () => {
       </template>
     </a-drawer>
     <a-modal v-model:open="modelOpen" :title="modelIndex === config.lanes.length ? '添加模型' : '选择模型'" :width="800" :footer="null">
-      <a-button type="link" @click="refreshBudgets">刷新成本状态</a-button><div class="model-picker-controls"><a-input v-model:value="modelSearch" placeholder="搜索模型、供应商或介绍" allow-clear><template #prefix><SearchOutlined /></template></a-input><a-select v-model:value="provider" allow-clear placeholder="全部供应商" :options="[...new Set(models.map(m => m.provider))].map(p => ({label:providerName(p),value:p}))" /><a-checkbox v-model:checked="capabilityFilter">支持数值参数</a-checkbox></div>
-      <div class="model-list"><button v-for="m in filteredModels" :key="m.serviceId" class="model-card" @click="chooseModel(m.serviceId)"><div class="model-card-heading"><ProviderLogo :slug="m.provider" :size="28" /><strong>{{ m.name }}</strong><span class="model-provider">{{ providerName(m.provider) }}</span><a-tag v-if="config.lanes[modelIndex]?.serviceId === m.serviceId" color="blue">当前模型</a-tag></div><p>{{ m.description || '暂无模型介绍' }}</p><small>上下文 {{ m.contextWindow ? `${m.contextWindow.toLocaleString()} Token` : '未知' }} · {{ price(m.serviceId) }}</small><small>{{ budgetStates[m.serviceId] ? COST_STATE_LABELS[budgetStates[m.serviceId]!] : '成本状态暂不可获取' }}</small><small>参数：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? 'Max Token' : ''].filter(Boolean).join(' / ') || '暂无已确认能力' }}</small></button><a-empty v-if="!filteredModels.length" description="没有符合条件的模型" /></div></a-modal>
+      <a-button type="link" @click="refreshBudgets">刷新成本状态</a-button><div class="model-picker-controls"><a-input v-model:value="modelSearch" placeholder="搜索模型、供应商或介绍" allow-clear><template #prefix><SearchOutlined /></template></a-input><a-select v-model:value="provider" allow-clear placeholder="全部供应商" :options="realProviders.map(p => ({label:providerName(p),value:p}))" /><a-checkbox v-model:checked="capabilityFilter">支持数值参数</a-checkbox></div>
+      <div class="model-list">
+        <template v-if="filteredVirtualModels.length">
+          <div class="picker-section-title"><ThunderboltOutlined /> 智能路由（每轮自动选模，可与固定模型并排对比）</div>
+          <button v-for="m in filteredVirtualModels" :key="m.serviceId" class="model-card auto-model-card" @click="chooseModel(m.serviceId)">
+            <div class="model-card-heading"><span class="auto-card-icon"><ThunderboltOutlined /></span><strong>{{ m.name }}</strong><a-tag color="blue">{{ m.serviceId }}</a-tag><a-tag v-if="config.lanes[modelIndex]?.serviceId === m.serviceId" color="green">当前已选</a-tag></div>
+            <p>{{ m.description || '自动按请求难度、模型能力、成本与延迟动态选择最优模型' }}</p>
+            <small>聚合参数能力：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? `Max Token ≤ ${m.capabilities.maxTokens}` : ''].filter(Boolean).join(' / ') || '仅基础对话' }}</small>
+          </button>
+          <div v-if="filteredModels.length" class="picker-section-title">租户模型服务</div>
+        </template>
+        <button v-for="m in filteredModels" :key="m.serviceId" class="model-card" @click="chooseModel(m.serviceId)"><div class="model-card-heading"><ProviderLogo :slug="m.provider" :size="28" /><strong>{{ m.name }}</strong><span class="model-provider">{{ providerName(m.provider) }}</span><a-tag v-if="config.lanes[modelIndex]?.serviceId === m.serviceId" color="blue">当前模型</a-tag></div><p>{{ m.description || '暂无模型介绍' }}</p><small>上下文 {{ m.contextWindow ? `${m.contextWindow.toLocaleString()} Token` : '未知' }} · {{ price(m.serviceId) }}</small><small>{{ budgetStates[m.serviceId] ? COST_STATE_LABELS[budgetStates[m.serviceId]!] : '成本状态暂不可获取' }}</small><small>参数：{{ [m.capabilities.system ? 'System' : '', m.capabilities.temperature ? 'Temperature' : '', m.capabilities.topP ? 'Top P' : '', m.capabilities.maxTokens ? 'Max Token' : ''].filter(Boolean).join(' / ') || '暂无已确认能力' }}</small></button>
+        <a-empty v-if="!filteredModels.length && !filteredVirtualModels.length" description="没有符合条件的模型" />
+      </div>
+    </a-modal>
     <ExportDialog v-model:open="exportOpen" :group="active" :draft-request="draftRequest" :lane-names="laneNames" :initial="exportInitial" />
     <PresetDialog v-if="tenant" v-model:open="presetOpen" :tenant="tenant" :config="config" :resource="presetResource" :presets="presets" :models="models" @changed="refreshLists" @load="newDraft" />
     <a-modal v-model:open="renameOpen" title="会话名称" :width="420" @ok="saveName"><a-input v-model:value="renameValue" :maxlength="60" @press-enter="saveName" /></a-modal>
@@ -293,7 +340,23 @@ button:disabled { cursor: not-allowed; }
 .model-chip { display: flex; align-items: center; min-width: 0; border: 1px solid theme-alpha('text-secondary', .18); border-radius: $radius-input; background: $color-bg; padding: 0 5px 0 12px; height: 40px; > .ant-btn { width: 26px; height: 26px; color: $color-text-secondary; font-size: 11px; } }
 .model-select { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 0 8px 0 0; min-width: 0; height: 100%; cursor: pointer; color: $color-text-primary; strong { font-size: 13px; font-weight: 500; max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } > .anticon { font-size: 9px; color: $color-text-secondary; } &:hover strong { color: $color-primary; } }
 .parameter-control { flex-shrink: 0; color: $color-text-secondary; font-size: 12px; }
-.reply-model { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; strong { min-width: 0; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+.reply-model { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; strong { min-width: 0; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+.auto-chip-icon, .auto-card-icon, .auto-reply-icon { display: inline-grid; place-items: center; border-radius: 6px; background: rgba(22, 119, 255, 0.12); color: $color-primary; flex-shrink: 0; }
+.auto-chip-icon { width: 22px; height: 22px; font-size: 12px; }
+.auto-card-icon { width: 28px; height: 28px; font-size: 15px; }
+.auto-reply-icon { width: 18px; height: 18px; font-size: 11px; }
+.model-chip.is-auto { border-color: rgba(22, 119, 255, 0.35); }
+.route-mini-tag { margin: 0; font-size: 10px; line-height: 16px; }
+.route-meta-chip { font-size: 11px; color: $color-text-secondary; }
+.route-detail-btn { padding: 0 4px; height: auto; font-size: 11px; }
+.route-decision-panel { margin: -2px 0 12px; padding: 10px 12px; border-radius: $radius-input; background: $color-bg-secondary; border: 1px solid $color-border; display: flex; flex-direction: column; gap: 8px; font-size: 11px; color: $color-text-secondary; }
+.decision-scores { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; strong { color: $color-text-primary; } .failover-note { color: #d97706; } }
+.decision-candidates { display: flex; flex-direction: column; gap: 4px; border-top: 1px dashed $color-border; padding-top: 6px; }
+.candidate-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; &.selected { color: $color-text-primary; } }
+.cand-name { display: inline-flex; align-items: center; gap: 5px; }
+.cand-score { font-variant-numeric: tabular-nums; }
+.picker-section-title { font-size: 12px; font-weight: 600; color: $color-text-secondary; display: flex; align-items: center; gap: 6px; padding: 4px 2px 0; }
+.auto-model-card { border-color: rgba(22, 119, 255, 0.25); background: rgba(22, 119, 255, 0.02); }
 .keyboard-hint { font-size: 10px; color: $color-text-secondary; }
 .model-picker-controls { display: grid; grid-template-columns: minmax(0, 1fr) 160px auto; align-items: center; gap: 12px; padding: 8px 0 20px; margin-bottom: 20px; border-bottom: 1px solid $color-border; }
 .model-list { padding: 2px; }
