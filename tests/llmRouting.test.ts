@@ -517,6 +517,78 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     expect(rendered).toContain('运行态临时淘汰')
   })
 
+  it('Dry-Run 模拟面板在 HYBRID 与 SHADOW_COMPARE 模式下清晰展示分类来源与语义原型对比洞察', async () => {
+    mocks.httpPost.mockResolvedValueOnce(
+      buildSimulateResp({
+        classifierMode: 'HYBRID',
+        classificationSource: 'SEMANTIC_HYBRID',
+        classifyLatencyMs: 5,
+        semanticInsight: {
+          observedOnly: false,
+          heuristicTier: 'L1_SIMPLE',
+          heuristicDomain: 'GENERAL',
+          semanticTier: 'L3_COMPLEX',
+          semanticDomain: 'CODING',
+          agreedWithHeuristic: false,
+          topSimilarity: 0.91,
+          tierProbability: 0.95,
+          margin: 0.88,
+          matchedAnchorId: 'l3-concurrency-1',
+          matchedAnchorCategory: '底层并发与锁机制',
+          abstained: false,
+        },
+      }),
+    )
+    mountComponent(LlmRouteSimulatePanel, { entitled: true })
+    await settle()
+
+    const presetBtn = all(root, 'a-button').find((b) => text(b).includes('代码架构（L3）'))!
+    ;(presetBtn.props.onClick as () => void)()
+    await settle()
+
+    const runBtn = all(root, 'a-button').find((b) => text(b).includes('运行模拟'))!
+    ;(runBtn.props.onClick as () => void)()
+    await settle()
+
+    const hybridText = text(root)
+    expect(hybridText).toContain('本地语义融合')
+    expect(hybridText).toContain('语义混合模式')
+    expect(hybridText).toContain('分类 5 ms')
+    expect(hybridText).toContain('语义已修正判定')
+    expect(hybridText).toContain('底层并发与锁机制')
+    expect(hybridText).toContain('相似度 91%')
+
+    mocks.httpPost.mockResolvedValueOnce(
+      buildSimulateResp({
+        classifierMode: 'SHADOW_COMPARE',
+        classificationSource: 'HEURISTIC',
+        classifyLatencyMs: 1,
+        semanticInsight: {
+          observedOnly: true,
+          heuristicTier: 'L1_SIMPLE',
+          heuristicDomain: 'GENERAL',
+          semanticTier: 'L3_COMPLEX',
+          semanticDomain: 'CODING',
+          agreedWithHeuristic: false,
+          topSimilarity: 0.86,
+          tierProbability: 0.92,
+          margin: 0.81,
+          matchedAnchorId: 'l3-arch-1',
+          matchedAnchorCategory: '高并发系统架构设计',
+          abstained: false,
+        },
+      }),
+    )
+    ;(runBtn.props.onClick as () => void)()
+    await settle()
+
+    const shadowText = text(root)
+    expect(shadowText).toContain('启发式规则')
+    expect(shadowText).toContain('语义影子双跑')
+    expect(shadowText).toContain('旁路双跑观测 · 未影响决策')
+    expect(shadowText).toContain('高并发系统架构设计')
+  })
+
   it('单模型画像弹窗支持一键恢复自动推断并保存覆写重置', async () => {
     mocks.httpPost.mockResolvedValueOnce(true)
     mountComponent(LlmModelRouteProfileModal, {
