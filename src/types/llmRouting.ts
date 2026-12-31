@@ -10,6 +10,19 @@ export type ComplexityTier = 'L1_SIMPLE' | 'L2_MODERATE' | 'L3_COMPLEX' | 'L4_RE
 /** 任务领域 */
 export type TaskDomain = 'GENERAL' | 'CODING' | 'REASONING'
 
+/** 复杂度分类器运行模式 */
+export type ClassifierMode = 'HEURISTIC' | 'SHADOW_COMPARE' | 'HYBRID'
+
+/** 复杂度分类实际生效来源或降级标识 */
+export type ClassificationSource =
+  | 'HEURISTIC'
+  | 'SEMANTIC_HYBRID'
+  | 'HEURISTIC_SEMANTIC_ABSTAIN'
+  | 'HEURISTIC_FALLBACK_UNAVAILABLE'
+  | 'HEURISTIC_FALLBACK_TIMEOUT'
+  | 'HEURISTIC_FALLBACK_OVERLOAD'
+  | 'HEURISTIC_FALLBACK_ERROR'
+
 /** 能力画像来源 */
 export type ProfileSource = 'TENANT_OVERRIDE' | 'CATALOG' | 'HEURISTIC'
 
@@ -136,6 +149,22 @@ export interface RejectedCandidateItem {
   runtimeOnly: boolean
 }
 
+/** Dry-Run 模拟语义原型诊断洞察条目 */
+export interface SemanticInsightItem {
+  observedOnly?: boolean | null
+  heuristicTier?: ComplexityTier | string | null
+  heuristicDomain?: TaskDomain | string | null
+  semanticTier?: ComplexityTier | string | null
+  semanticDomain?: TaskDomain | string | null
+  agreedWithHeuristic?: boolean | null
+  topSimilarity?: number | null
+  tierProbability?: number | null
+  margin?: number | null
+  matchedAnchorId?: string | null
+  matchedAnchorCategory?: string | null
+  abstained?: boolean | null
+}
+
 /** POST /api/v1/llm-routing/simulate 响应 DTO */
 export interface LlmRouteSimulateRespDTO {
   operation: RouteSimulateOperation | string
@@ -152,6 +181,10 @@ export interface LlmRouteSimulateRespDTO {
   estimatedInputTokens: number
   requiredTags: string[]
   routeLatencyMs: number
+  classifierMode?: ClassifierMode | string | null
+  classificationSource?: ClassificationSource | string | null
+  classifyLatencyMs?: number | null
+  semanticInsight?: SemanticInsightItem | null
   rankedCandidates: RankedCandidateItem[]
   rejectedCandidates: RejectedCandidateItem[]
 }
@@ -216,6 +249,22 @@ export const TASK_DOMAIN_LABELS: Record<string, string> = {
   GENERAL: '通用理解',
   CODING: '编程与架构',
   REASONING: '数学与推理',
+}
+
+export const CLASSIFIER_MODE_LABELS: Record<string, string> = {
+  HEURISTIC: '纯规则模式',
+  SHADOW_COMPARE: '语义影子双跑',
+  HYBRID: '语义混合模式',
+}
+
+export const CLASSIFICATION_SOURCE_META: Record<string, { label: string; color: string }> = {
+  HEURISTIC: { label: '启发式规则', color: 'default' },
+  SEMANTIC_HYBRID: { label: '本地语义融合', color: 'cyan' },
+  HEURISTIC_SEMANTIC_ABSTAIN: { label: '语义弃权·规则兜底', color: 'gold' },
+  HEURISTIC_FALLBACK_UNAVAILABLE: { label: '引擎未就绪·规则兜底', color: 'default' },
+  HEURISTIC_FALLBACK_TIMEOUT: { label: '推理超时·规则兜底', color: 'orange' },
+  HEURISTIC_FALLBACK_OVERLOAD: { label: '并发满载·规则兜底', color: 'orange' },
+  HEURISTIC_FALLBACK_ERROR: { label: '推理异常·规则兜底', color: 'red' },
 }
 
 export const PROFILE_SOURCE_META: Record<string, { label: string; color: string }> = {

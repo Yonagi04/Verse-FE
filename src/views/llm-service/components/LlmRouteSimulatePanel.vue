@@ -5,6 +5,8 @@ import { ExperimentOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { simulateLlmRoute } from '@/api/llmRouting'
 import {
   CAPABILITY_TIER_LABELS,
+  CLASSIFICATION_SOURCE_META,
+  CLASSIFIER_MODE_LABELS,
   COMPLEXITY_TIER_META,
   PROFILE_SOURCE_META,
   ROUTE_STRATEGY_LABELS,
@@ -98,6 +100,33 @@ const effectiveStrategyLabel = computed(() => {
   if (!s) return '-'
   return ROUTE_STRATEGY_LABELS[s] ? `${ROUTE_STRATEGY_LABELS[s]} (${s})` : s
 })
+
+const classificationSourceMeta = computed(() => {
+  const src = result.value?.classificationSource
+  if (!src) return null
+  return CLASSIFICATION_SOURCE_META[src] ?? { label: src, color: 'default' }
+})
+
+const classifierModeLabel = computed(() => {
+  const mode = result.value?.classifierMode
+  if (!mode) return null
+  return CLASSIFIER_MODE_LABELS[mode] ?? mode
+})
+
+function tierLabel(tier: string | null | undefined): string {
+  if (!tier) return '-'
+  return COMPLEXITY_TIER_META[tier]?.label ?? tier
+}
+
+function domainText(domain: string | null | undefined): string {
+  if (!domain) return '-'
+  return TASK_DOMAIN_LABELS[domain] ?? domain
+}
+
+function formatPercent(val: number | null | undefined): string {
+  if (val == null || !Number.isFinite(val)) return '-'
+  return `${Math.round(val * 100)}%`
+}
 
 function formatScore(value: number): string {
   return Number.isFinite(value) ? value.toFixed(3) : '-'
@@ -247,8 +276,17 @@ async function handleRunSimulate() {
       <div v-if="result" class="result-section">
         <div class="decision-card">
           <div class="decision-head">
-            <span class="decision-title">复杂度与策略评估</span>
-            <span class="decision-latency">耗时 {{ result.routeLatencyMs }} ms</span>
+            <div class="decision-title-group">
+              <span class="decision-title">复杂度与策略评估</span>
+              <a-tag v-if="classificationSourceMeta" :color="classificationSourceMeta.color" class="source-tag">
+                {{ classificationSourceMeta.label }}
+              </a-tag>
+              <span v-if="classifierModeLabel" class="mode-chip">{{ classifierModeLabel }}</span>
+            </div>
+            <span class="decision-latency">
+              <template v-if="result.classifyLatencyMs != null">分类 {{ result.classifyLatencyMs }} ms · </template>
+              路由耗时 {{ result.routeLatencyMs }} ms
+            </span>
           </div>
           <div class="decision-grid">
             <div class="decision-cell">
@@ -271,6 +309,45 @@ async function handleRunSimulate() {
             <div class="decision-cell">
               <span class="cell-label">估算输入 Token</span>
               <span class="cell-value">{{ result.estimatedInputTokens.toLocaleString('zh-CN') }}</span>
+            </div>
+          </div>
+
+          <div v-if="result.semanticInsight" class="semantic-insight-box">
+            <div class="semantic-insight-head">
+              <span class="weights-label">语义原型诊断</span>
+              <a-tag v-if="result.semanticInsight.observedOnly" color="purple">旁路双跑观测 · 未影响决策</a-tag>
+              <a-tag v-else-if="result.semanticInsight.abstained" color="gold">语义低于门槛 · 已弃权</a-tag>
+              <a-tag v-else-if="result.semanticInsight.agreedWithHeuristic" color="green">与规则结论一致</a-tag>
+              <a-tag v-else color="cyan">语义已修正判定</a-tag>
+            </div>
+            <div class="semantic-insight-body">
+              <span>
+                规则基线：<strong>{{ tierLabel(result.semanticInsight.heuristicTier) }}</strong>
+                <template v-if="result.semanticInsight.heuristicDomain">
+                  （{{ domainText(result.semanticInsight.heuristicDomain) }}）
+                </template>
+              </span>
+              <span>
+                语义判定：
+                <strong>
+                  {{ result.semanticInsight.abstained ? '弃权（置信不足）' : tierLabel(result.semanticInsight.semanticTier) }}
+                </strong>
+                <template v-if="!result.semanticInsight.abstained && result.semanticInsight.semanticDomain">
+                  （{{ domainText(result.semanticInsight.semanticDomain) }}）
+                </template>
+              </span>
+              <span v-if="result.semanticInsight.matchedAnchorCategory">
+                命中类目：<strong>{{ result.semanticInsight.matchedAnchorCategory }}</strong>
+              </span>
+              <span v-if="result.semanticInsight.topSimilarity != null">
+                相似度 {{ formatPercent(result.semanticInsight.topSimilarity) }}
+                <template v-if="result.semanticInsight.tierProbability != null">
+                  · 投票置信 {{ formatPercent(result.semanticInsight.tierProbability) }}
+                </template>
+                <template v-if="result.semanticInsight.margin != null">
+                  · 边际差 {{ formatPercent(result.semanticInsight.margin) }}
+                </template>
+              </span>
             </div>
           </div>
 
@@ -485,7 +562,26 @@ async function handleRunSimulate() {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 12px;
+}
+
+.decision-title-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.source-tag {
+  margin: 0;
+  font-size: 11px;
+}
+
+.mode-chip {
+  font-size: 11px;
+  color: $color-text-tertiary;
 }
 
 .decision-title {
@@ -497,6 +593,43 @@ async function handleRunSimulate() {
 .decision-latency {
   font-size: $font-size-caption;
   color: $color-text-secondary;
+  font-variant-numeric: tabular-nums;
+}
+
+.semantic-insight-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 1px dashed theme-alpha('link', 0.35);
+  border-radius: $radius-button;
+  background: $color-bg;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.semantic-insight-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  :deep(.ant-tag) {
+    margin: 0;
+    font-size: 11px;
+  }
+}
+
+.semantic-insight-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: $font-size-caption;
+  color: $color-text-secondary;
+
+  strong {
+    color: $color-text-primary;
+    font-weight: 600;
+  }
 }
 
 .decision-grid {
