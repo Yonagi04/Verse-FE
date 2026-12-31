@@ -26,6 +26,7 @@ const TEAM_FREE: TenantPlanEntitlement = {
   openRouterRerankEnabled: false,
   enterpriseCloudProtocolEnabled: false,
   fallbackEnabled: false,
+  smartRoutingEnabled: false,
   peakPricingEnabled: false,
   maxApiKeys: 5,
   maxRpm: 60,
@@ -68,6 +69,7 @@ const TEAM_STANDARD: TenantPlanEntitlement = {
   openRouterRerankEnabled: true,
   enterpriseCloudProtocolEnabled: false,
   fallbackEnabled: true,
+  smartRoutingEnabled: true,
   peakPricingEnabled: false,
   maxApiKeys: 50,
   maxRpm: 600,
@@ -110,6 +112,7 @@ const TEAM_PREMIUM: TenantPlanEntitlement = {
   openRouterRerankEnabled: true,
   enterpriseCloudProtocolEnabled: true,
   fallbackEnabled: true,
+  smartRoutingEnabled: true,
   peakPricingEnabled: true,
   maxApiKeys: 500,
   maxRpm: 6_000,
@@ -337,6 +340,7 @@ describe('UpgradePlanModal 套餐权益文案与后端策略一致', () => {
     expect(standardText).not.toContain('分时段定价')
     expect(standardText).toContain('媒体 10MB / 图片 4MB')
     expect(standardText).toContain('Fallback 与模型级限流')
+    expect(standardText).toContain('智能模型路由（model="auto"）')
     expect(standardText).toContain('近 90 天全粒度用量与汇总导出')
     expect(standardText).toContain('30 天 S3 审计')
     expect(standardText).toContain('30 天动态')
@@ -344,6 +348,7 @@ describe('UpgradePlanModal 套餐权益文案与后端策略一致', () => {
 
     const premiumText = text(cards[2]!)
     expect(premiumText).toContain('高峰/低谷分时段定价')
+    expect(premiumText).toContain('智能模型路由（model="auto"）')
     expect(premiumText).toContain('全载荷媒体（25MB / 8MB）')
     expect(premiumText).toContain('近 366 天用量回溯与 RAW 逐请求导出')
     expect(premiumText).toContain('180 天 S3 审计')

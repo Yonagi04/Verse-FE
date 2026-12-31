@@ -80,6 +80,7 @@ function buildEntitlement(overrides: Partial<TenantPlanEntitlement> = {}): Tenan
     openRouterRerankEnabled: false,
     enterpriseCloudProtocolEnabled: false,
     fallbackEnabled: false,
+    smartRoutingEnabled: false,
     peakPricingEnabled: false,
     maxApiKeys: 5,
     maxRpm: 60,

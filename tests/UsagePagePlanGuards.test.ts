@@ -153,6 +153,7 @@ function makeEntitlement(tier: 'FREE' | 'STANDARD'): TenantPlanEntitlement {
     openRouterRerankEnabled: tier !== 'FREE',
     enterpriseCloudProtocolEnabled: false,
     fallbackEnabled: tier !== 'FREE',
+    smartRoutingEnabled: tier !== 'FREE',
     peakPricingEnabled: false,
     maxApiKeys: tier === 'FREE' ? 5 : 50,
     maxRpm: tier === 'FREE' ? 60 : 600,
