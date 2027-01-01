@@ -77,9 +77,10 @@ const compareDisabledTooltip = computed(() =>
 )
 const tenantName = computed(() => tenantStore.currentTenant?.name || '当前租户')
 
+const initialPresetRange = resolvePresetRange('7d')
 const preset = ref<UsageTimePreset>('7d')
-const granularity = ref<UsageGranularity>('day')
-const dateRange = ref<[string, string] | null>(null)
+const granularity = ref<UsageGranularity>(initialPresetRange.granularity)
+const dateRange = ref<[string, string] | null>(initialPresetRange.dateRange)
 const userId = ref<string>()
 const apiKeyId = ref<string>()
 const serviceId = ref<string>()
@@ -169,7 +170,7 @@ const activeFilterPills = computed<ActiveFilterPill[]>(() => {
 })
 
 const hasActiveFilters = computed(() =>
-  Boolean(dateRange.value || userId.value || apiKeyId.value || serviceId.value || granularity.value !== 'day' || preset.value !== '7d'),
+  Boolean(userId.value || apiKeyId.value || serviceId.value || granularity.value !== 'day' || preset.value !== '7d'),
 )
 
 function resolveItemFilterId(item: UsageBreakdownItem): string {
@@ -350,9 +351,10 @@ function clampFiltersToPlan(): boolean {
   const presetInvalid = preset.value !== 'custom' && !isPresetAllowed(preset.value)
   const customInvalid = preset.value === 'custom' && dateRange.value != null && !isCustomRangeWithinPlan(dateRange.value)
   if (presetInvalid || customInvalid) {
+    const resolved = resolvePresetRange('7d')
     preset.value = '7d'
-    granularity.value = 'day'
-    dateRange.value = null
+    granularity.value = resolved.granularity
+    dateRange.value = resolved.dateRange
     changed = true
   }
   if (!canComparePrevious.value && compareEnabled.value) {
@@ -376,8 +378,14 @@ function handlePresetSelect(nextPreset: Exclude<UsageTimePreset, 'custom'>) {
 }
 
 function handleDateRangeChange(value: [string, string] | null) {
-  dateRange.value = value
-  preset.value = value ? 'custom' : (granularity.value === 'hour' ? '24h' : '7d')
+  if (value) {
+    dateRange.value = value
+    preset.value = 'custom'
+    return
+  }
+  const fallbackPreset: Exclude<UsageTimePreset, 'custom'> = granularity.value === 'hour' ? '24h' : '7d'
+  preset.value = fallbackPreset
+  dateRange.value = resolvePresetRange(fallbackPreset).dateRange
 }
 
 function clearFilterPill(key: ActiveFilterPill['key']) {
@@ -385,15 +393,17 @@ function clearFilterPill(key: ActiveFilterPill['key']) {
   else if (key === 'apiKeyId') apiKeyId.value = undefined
   else if (key === 'userId') userId.value = undefined
   else if (key === 'dateRange') {
-    dateRange.value = null
-    preset.value = granularity.value === 'hour' ? '24h' : '7d'
+    const fallbackPreset: Exclude<UsageTimePreset, 'custom'> = granularity.value === 'hour' ? '24h' : '7d'
+    preset.value = fallbackPreset
+    dateRange.value = resolvePresetRange(fallbackPreset).dateRange
   }
 }
 
 function resetFilters() {
+  const resolved = resolvePresetRange('7d')
   preset.value = '7d'
-  granularity.value = 'day'
-  dateRange.value = null
+  granularity.value = resolved.granularity
+  dateRange.value = resolved.dateRange
   userId.value = undefined
   apiKeyId.value = undefined
   serviceId.value = undefined

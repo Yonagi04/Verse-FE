@@ -50,6 +50,13 @@ const memberOptions = computed(() =>
   members.value.map((m) => ({ value: m.userId, label: m.nickname || m.username })),
 )
 
+const emptyDescription = computed(() => {
+  if (canFilterByUser.value && userIdFilter.value) {
+    return '该成员暂无审计记录，可能尚未产生调用记录，或租户未开启「模型调用审计」'
+  }
+  return '暂无审计记录，可能尚未产生调用记录，或租户未开启「模型调用审计」'
+})
+
 const columns = [
   { title: '调用时间', key: 'createTime', width: 170 },
   { title: '用户', dataIndex: 'username', key: 'username', width: 120 },
@@ -265,7 +272,7 @@ function handleRowClick(record: LlmAuditInfo) {
         </template>
 
         <template #emptyText>
-          <a-empty description="暂无审计记录，租户需开启「模型调用审计」后才会产生记录" />
+          <a-empty :description="emptyDescription" />
         </template>
       </a-table>
 
