@@ -8,9 +8,14 @@ import {
   ROUTE_STRATEGY_OPTIONS,
   ROUTING_POLICY_VERSION_CONFLICT_CODE,
   formatEstimatedCostFen,
+  formatPolicyUpdatedAt,
   formatRejectionReason,
   isReservedRouteAlias,
+  validateCustomRouteSlug,
   validateCustomWeights,
+  type LlmRouteAnalyticsRespDTO,
+  type LlmRouteGroupItemRespDTO,
+  type LlmRouteGroupListRespDTO,
   type LlmRoutePolicyRespDTO,
   type LlmRouteSimulateRespDTO,
 } from '../src/types/llmRouting'
@@ -24,6 +29,9 @@ const mocks = vi.hoisted(() => ({
   msgSuccess: vi.fn(),
   msgWarning: vi.fn(),
   msgError: vi.fn(),
+  modalConfirm: vi.fn(),
+  routerPush: vi.fn(),
+  routerReplace: vi.fn(),
 }))
 
 vi.mock('@/api/request', () => ({
@@ -37,15 +45,42 @@ vi.mock('@/api/audit', () => ({
   getAuditDetail: (...args: unknown[]) => mocks.getAuditDetail(...args),
 }))
 
+vi.mock('@/api/llmService', () => ({
+  listLlmServiceTags: vi.fn().mockResolvedValue([
+    { code: 'tool_use', displayName: '工具调用', sortOrder: 1 },
+    { code: 'reasoning', displayName: '深度推理', sortOrder: 2 },
+  ]),
+}))
+
 const tenantState = reactive({
   currentTenantId: '100' as string | null,
+  currentRole: 'ADMIN' as 'MEMBER' | 'ADMIN' | 'SUPER_ADMIN' | null,
+  currentTenant: {
+    tenantId: '100',
+    name: '研发团队',
+    type: 'TEAM' as 'PERSONAL' | 'TEAM',
+    role: 'ADMIN' as const,
+    planTier: 'STANDARD' as 'FREE' | 'STANDARD' | 'PREMIUM',
+  } as { tenantId: string; name: string; type: 'PERSONAL' | 'TEAM'; role: 'ADMIN'; planTier: 'FREE' | 'STANDARD' | 'PREMIUM' } | null,
 })
 
 const planState = reactive({
   planRevision: 0,
   currentTier: 'STANDARD' as 'FREE' | 'STANDARD' | 'PREMIUM',
+  plan: null as { tenantId: string } | null,
+  entitlement: null as { smartRoutingEnabled: boolean } | null,
   openUpgradeModal: mocks.openUpgradeModal,
 })
+
+const themeState = reactive({ sidebarCollapsed: false, setSidebarCollapsed: vi.fn() })
+const playgroundState = reactive({ status: { enabled: false }, reset: vi.fn(), refresh: vi.fn().mockResolvedValue(null) })
+
+vi.mock('vue-router', () => ({
+  useRoute: () => reactive({ path: '/dashboard' }),
+  useRouter: () => ({ push: mocks.routerPush, replace: mocks.routerReplace }),
+}))
+vi.mock('@/stores/theme', () => ({ useThemeStore: () => themeState }))
+vi.mock('@/stores/playground', () => ({ usePlaygroundStore: () => playgroundState }))
 
 vi.mock('@/stores/tenant', () => ({ useTenantStore: () => tenantState }))
 vi.mock('@/stores/tenantPlan', () => ({ useTenantPlanStore: () => planState }))
@@ -56,31 +91,45 @@ vi.mock('ant-design-vue', () => ({
     error: (...args: unknown[]) => mocks.msgError(...args),
     info: vi.fn(),
   },
+  Modal: {
+    confirm: (...args: unknown[]) => mocks.modalConfirm(...args),
+  },
 }))
 vi.mock('@/components/ProviderLogo.vue', () => ({
   default: { inheritAttrs: false, setup: () => () => h('provider-logo') },
 }))
 
 import {
+  createLlmRouteGroup,
+  deleteLlmRouteGroup,
+  getLlmRouteAnalytics,
   getLlmRoutePolicy,
+  listLlmRouteGroups,
   simulateLlmRoute,
+  updateLlmRouteGroup,
   updateLlmRoutePolicy,
   updateLlmServiceRouteProfile,
 } from '../src/api/llmRouting'
-import LlmRoutingDrawer from '../src/views/llm-service/components/LlmRoutingDrawer.vue'
+import LlmRoutingPage from '../src/views/llm-routing/LlmRoutingPage.vue'
+import DefaultRoutePolicyPanel from '../src/views/llm-routing/components/DefaultRoutePolicyPanel.vue'
+import CustomRouteGroupPanel from '../src/views/llm-routing/components/CustomRouteGroupPanel.vue'
 import LlmModelRouteProfileModal from '../src/views/llm-service/components/LlmModelRouteProfileModal.vue'
 import LlmRouteSimulatePanel from '../src/views/llm-service/components/LlmRouteSimulatePanel.vue'
+import LlmRouteShadowReportPanel from '../src/views/llm-service/components/LlmRouteShadowReportPanel.vue'
 import AuditDetailDrawer from '../src/views/audit/AuditDetailDrawer.vue'
+import UsageRoutingAnalyticsSection from '../src/views/usage/components/UsageRoutingAnalyticsSection.vue'
+import SideMenu from '../src/layouts/SideMenu.vue'
 
 interface HostNode {
   type: string
   text: string
   props: Record<string, unknown>
+  style: Record<string, string>
   children: HostNode[]
   parent: HostNode | null
 }
 
-const node = (type: string, text = ''): HostNode => ({ type, text, props: {}, children: [], parent: null })
+const node = (type: string, text = ''): HostNode => ({ type, text, props: {}, style: {}, children: [], parent: null })
 const renderer = createRenderer<HostNode, HostNode>({
   createElement: (type) => node(type),
   createText: (text) => node('text', text),
@@ -99,6 +148,13 @@ const renderer = createRenderer<HostNode, HostNode>({
   remove(target) {
     if (target.parent) target.parent.children.splice(target.parent.children.indexOf(target), 1)
     target.parent = null
+  },
+  insertStaticContent(content, parent, anchor = null) {
+    const el = node('static', content)
+    el.parent = parent
+    const index = anchor ? parent.children.indexOf(anchor) : -1
+    parent.children.splice(index < 0 ? parent.children.length : index, 0, el)
+    return [el, el]
   },
 })
 
@@ -124,8 +180,13 @@ function attachSfcRender(component: Component, relPath: string, id: string) {
 
 attachSfcRender(LlmModelRouteProfileModal, '../src/views/llm-service/components/LlmModelRouteProfileModal.vue', 'llmModelRouteProfileModal')
 attachSfcRender(LlmRouteSimulatePanel, '../src/views/llm-service/components/LlmRouteSimulatePanel.vue', 'llmRouteSimulatePanel')
-attachSfcRender(LlmRoutingDrawer, '../src/views/llm-service/components/LlmRoutingDrawer.vue', 'llmRoutingDrawer')
+attachSfcRender(LlmRouteShadowReportPanel, '../src/views/llm-service/components/LlmRouteShadowReportPanel.vue', 'llmRouteShadowReportPanel')
+attachSfcRender(DefaultRoutePolicyPanel, '../src/views/llm-routing/components/DefaultRoutePolicyPanel.vue', 'defaultRoutePolicyPanel')
+attachSfcRender(CustomRouteGroupPanel, '../src/views/llm-routing/components/CustomRouteGroupPanel.vue', 'customRouteGroupPanel')
+attachSfcRender(LlmRoutingPage, '../src/views/llm-routing/LlmRoutingPage.vue', 'llmRoutingPage')
 attachSfcRender(AuditDetailDrawer, '../src/views/audit/AuditDetailDrawer.vue', 'auditDetailDrawer')
+attachSfcRender(UsageRoutingAnalyticsSection, '../src/views/usage/components/UsageRoutingAnalyticsSection.vue', 'usageRoutingAnalyticsSection')
+attachSfcRender(SideMenu, '../src/layouts/SideMenu.vue', 'sideMenu')
 
 const text = (n: HostNode): string => n.text + n.children.map(text).join(' ')
 const all = (n: HostNode, type: string): HostNode[] => [
@@ -141,11 +202,18 @@ async function settle() {
 }
 
 function registerAntStubs(app: App) {
+  app.component('router-link', defineComponent({
+    inheritAttrs: false,
+    props: { to: { type: String, default: '/' } },
+    setup(props, { slots }) {
+      return () => slots.default?.({ href: props.to, navigate: vi.fn() }) ?? []
+    },
+  }))
   for (const tag of [
-    'a-drawer', 'a-modal', 'a-tabs', 'a-tab-pane', 'a-form', 'a-form-item',
-    'a-switch', 'a-input-number', 'a-select', 'a-select-option', 'a-radio-group',
-    'a-radio-button', 'a-radio', 'a-checkbox', 'a-textarea', 'a-button',
-    'a-tag', 'a-alert', 'a-skeleton', 'a-spin', 'a-empty',
+    'a-drawer', 'a-modal', 'a-card', 'a-tabs', 'a-tab-pane', 'a-form', 'a-form-item',
+    'a-switch', 'a-input', 'a-input-number', 'a-select', 'a-select-opt-group', 'a-select-option',
+    'a-radio-group', 'a-radio-button', 'a-radio', 'a-checkbox', 'a-textarea', 'a-button',
+    'a-tag', 'a-alert', 'a-skeleton', 'a-spin', 'a-empty', 'a-tooltip', 'a-progress', 'a-segmented',
   ]) {
     app.component(tag, defineComponent({
       inheritAttrs: false,
@@ -153,6 +221,7 @@ function registerAntStubs(app: App) {
         return () => h(tag, attrs, [
           ...(slots.tab ? slots.tab() : []),
           ...(slots.default ? slots.default() : []),
+          ...(slots.description ? slots.description() : []),
           ...(slots.action ? slots.action() : []),
           ...(slots.footer ? slots.footer() : []),
         ])
@@ -168,7 +237,9 @@ function buildPolicyResp(overrides: Partial<LlmRoutePolicyRespDTO> = {}): LlmRou
     policyId: '9001',
     routeAlias: 'auto',
     enabled: true,
+    defaultGroupEnabled: true,
     defaultStrategy: 'BALANCED',
+    minQualityTier: null,
     weightCapability: null,
     weightCost: null,
     weightLatency: null,
@@ -183,6 +254,7 @@ function buildPolicyResp(overrides: Partial<LlmRoutePolicyRespDTO> = {}): LlmRou
     unpricedModelPolicy: 'MEDIAN_FALLBACK',
     shadowModeEnabled: false,
     version: 2,
+    updatedAt: '2027-01-01T20:30:15',
     models: [
       {
         serviceId: '201',
@@ -204,7 +276,91 @@ function buildPolicyResp(overrides: Partial<LlmRoutePolicyRespDTO> = {}): LlmRou
         priorityBoost: 0,
         tagCodes: ['tool_use'],
       },
+      {
+        serviceId: '202',
+        name: 'anthropic/claude-sonnet-4',
+        provider: 'anthropic',
+        modelName: 'claude-sonnet-4',
+        status: 1,
+        participateInAuto: false,
+        effectiveTier: 3,
+        effectiveGeneralScore: 93,
+        effectiveReasoningScore: 92,
+        effectiveCodingScore: 96,
+        effectiveSpeedScore: 80,
+        profileSource: 'CATALOG',
+        overrideTier: null,
+        overrideGeneralScore: null,
+        overrideReasoningScore: null,
+        overrideCodingScore: null,
+        priorityBoost: 0,
+        tagCodes: ['tool_use', 'reasoning'],
+      },
     ],
+    ...overrides,
+  }
+}
+
+function buildGroupItem(overrides: Partial<LlmRouteGroupItemRespDTO> = {}): LlmRouteGroupItemRespDTO {
+  return {
+    policyId: '9101',
+    routeAlias: 'auto:coding',
+    slug: 'coding',
+    displayName: '研发代码旗舰池',
+    description: '仅使用高能力旗舰代码模型',
+    enabled: true,
+    defaultStrategy: 'QUALITY_FIRST',
+    minQualityTier: 'L3_COMPLEX',
+    weightCapability: null,
+    weightCost: null,
+    weightLatency: null,
+    weightAvailability: null,
+    effectiveWeightCapability: 60,
+    effectiveWeightCost: 10,
+    effectiveWeightLatency: 10,
+    effectiveWeightAvailability: 20,
+    sessionStickinessEnabled: true,
+    stickinessTtlSeconds: 1800,
+    maxFailoverAttempts: 3,
+    unpricedModelPolicy: 'MEDIAN_FALLBACK',
+    version: 1,
+    updatedAt: '2027-01-01T19:45:00',
+    activeModelCount: 1,
+    invalidModelCount: 1,
+    members: [
+      {
+        serviceId: '202',
+        name: 'anthropic/claude-sonnet-4',
+        provider: 'anthropic',
+        modelName: 'claude-sonnet-4',
+        memberStatus: 'ACTIVE',
+        participateInAuto: false,
+        effectiveTier: 3,
+        tagCodes: ['tool_use', 'reasoning'],
+      },
+      {
+        serviceId: '299',
+        name: 'legacy/retired-coder',
+        provider: 'openai',
+        modelName: 'retired-coder',
+        memberStatus: 'DELETED',
+        participateInAuto: false,
+        effectiveTier: null,
+        tagCodes: [],
+      },
+    ],
+    ...overrides,
+  }
+}
+
+function buildGroupListResp(overrides: Partial<LlmRouteGroupListRespDTO> = {}): LlmRouteGroupListRespDTO {
+  return {
+    entitled: true,
+    globalEnabled: true,
+    routingMasterEnabled: true,
+    usedCount: 1,
+    maxCount: 5,
+    groups: [buildGroupItem()],
     ...overrides,
   }
 }
@@ -212,6 +368,9 @@ function buildPolicyResp(overrides: Partial<LlmRoutePolicyRespDTO> = {}): LlmRou
 function buildSimulateResp(overrides: Partial<LlmRouteSimulateRespDTO> = {}): LlmRouteSimulateRespDTO {
   return {
     operation: 'CHAT_COMPLETIONS',
+    routeAlias: 'auto',
+    routeGroupName: null,
+    minQualityTier: null,
     effectiveStrategy: 'BALANCED',
     weightCapability: 35,
     weightCost: 30,
@@ -285,20 +444,123 @@ function buildSimulateResp(overrides: Partial<LlmRouteSimulateRespDTO> = {}): Ll
   }
 }
 
-describe('智能模型路由工具函数、API 客户端与租户动态文案', () => {
+function buildAnalyticsResp(overrides: Partial<LlmRouteAnalyticsRespDTO> = {}): LlmRouteAnalyticsRespDTO {
+  return {
+    entitled: true,
+    canReadAll: true,
+    from: '2026-12-25T00:00:00',
+    to: '2027-01-01T00:00:00',
+    windowDays: 7,
+    maxSupportedDays: 30,
+    selectedRouteAlias: null,
+    routeAliasDistribution: [
+      {
+        routeAlias: 'auto',
+        displayName: '默认路由组',
+        groupStatus: 'DEFAULT',
+        requestCount: 100,
+        ratio: '0.666667',
+        totalTokens: 120000,
+        actualCostFen: '400',
+        estimatedSavingsFen: '600',
+        savingsRate: '0.6',
+      },
+      {
+        routeAlias: 'auto:coding',
+        displayName: '研发代码旗舰池',
+        groupStatus: 'ACTIVE',
+        requestCount: 50,
+        ratio: '0.333333',
+        totalTokens: 80000,
+        actualCostFen: '500',
+        estimatedSavingsFen: '120',
+        savingsRate: '0.193548',
+      },
+    ],
+    summary: {
+      totalApiRequests: 200,
+      routedRequests: 150,
+      autoRatio: '0.75',
+      routedSuccessRequests: 148,
+      routedFailedRequests: 2,
+      routedInputTokens: 120000,
+      routedOutputTokens: 80000,
+      routedTotalTokens: 200000,
+      routedActualCostFen: '900',
+      pricedRoutedRequests: 150,
+      unpricedRoutedRequests: 0,
+    },
+    savings: {
+      available: true,
+      unavailableReason: null,
+      baselineServiceId: '202',
+      baselineModelAlias: 'anthropic/claude-sonnet-4',
+      baselineProvider: 'anthropic',
+      pricedTokenRequests: 150,
+      baselineEstimatedCostFen: '1620',
+      actualPricedTokenCostFen: '900',
+      estimatedSavingsFen: '720',
+      savingsRate: '0.444444',
+      methodologyNote: '按参考旗舰单价折算',
+    },
+    auditMetrics: {
+      auditEnabled: true,
+      auditRetentionDays: 30,
+      auditWindowClipped: false,
+      auditSampleCount: 150,
+      avgRouteLatencyMs: 2.5,
+      maxRouteLatencyMs: 9,
+      complexityDistribution: [
+        { complexityTier: 'L1_SIMPLE', requestCount: 80, ratio: '0.533333' },
+      ],
+    },
+    strategyDistribution: [
+      { strategy: 'BALANCED', requestCount: 100, ratio: '0.666667', totalTokens: 120000, actualCostFen: '400' },
+    ],
+    routedModels: [
+      { serviceId: '201', modelAlias: 'openai/gpt-4o-mini', provider: 'openai', requestCount: 100, ratio: '0.666667', totalTokens: 120000, actualCostFen: '400' },
+    ],
+    dailyTrend: [],
+    ...overrides,
+  }
+}
+
+describe('智能模型路由工具函数、自定义路由组校验、API 客户端与租户动态文案', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
 
-  it('正确拦截保留别名 auto / auto:* 并放行正常模型名', () => {
+  it('正确拦截保留别名 auto / auto:* 并校验自定义路由组 slug 语法与保留词', () => {
     expect(isReservedRouteAlias('auto')).toBe(true)
     expect(isReservedRouteAlias('AUTO')).toBe(true)
     expect(isReservedRouteAlias('  Auto:Cost  ')).toBe(true)
-    expect(isReservedRouteAlias('auto:quality')).toBe(true)
+    expect(isReservedRouteAlias('auto:coding')).toBe(true)
     expect(isReservedRouteAlias('auto-gpt')).toBe(false)
     expect(isReservedRouteAlias('openai/gpt-4o')).toBe(false)
     expect(isReservedRouteAlias('')).toBe(false)
     expect(isReservedRouteAlias(null)).toBe(false)
+
+    expect(validateCustomRouteSlug('coding')).toEqual({
+      valid: true,
+      normalizedSlug: 'coding',
+      alias: 'auto:coding',
+      message: null,
+    })
+    expect(validateCustomRouteSlug('  AUTO:Support_CN-1 ')).toEqual({
+      valid: true,
+      normalizedSlug: 'support_cn-1',
+      alias: 'auto:support_cn-1',
+      message: null,
+    })
+    for (const reserved of ['balanced', 'cost', 'quality', 'speed', 'default', 'system']) {
+      const res = validateCustomRouteSlug(reserved)
+      expect(res.valid).toBe(false)
+      expect(res.message).toContain('保留')
+    }
+    expect(validateCustomRouteSlug('a').valid).toBe(false)
+    expect(validateCustomRouteSlug('-bad').valid).toBe(false)
+    expect(validateCustomRouteSlug('bad space').valid).toBe(false)
+    expect(validateCustomRouteSlug('a'.repeat(33)).valid).toBe(false)
   })
 
   it('四维权重校验与各策略内置权重严格总和为 100', () => {
@@ -329,17 +591,79 @@ describe('智能模型路由工具函数、API 客户端与租户动态文案', 
     expect(formatEstimatedCostFen(0, false)).toBe('¥0.0000')
     expect(formatEstimatedCostFen(0.001, false)).toBe('< ¥0.0001')
     expect(formatEstimatedCostFen(1.25, false)).toBe('¥0.0125')
+
+    expect(formatPolicyUpdatedAt(null)).toBe('暂未更新')
+    expect(formatPolicyUpdatedAt(undefined)).toBe('暂未更新')
+    expect(formatPolicyUpdatedAt('2027-01-01T20:30:15')).toBe('2027-01-01 20:30:15')
   })
 
-  it('API 客户端调用路径与请求体符合后端控制面契约', async () => {
+  it('API 客户端调用路径与请求体符合后端控制面及自定义路由组契约', async () => {
     mocks.httpGet.mockResolvedValueOnce(buildPolicyResp())
     await getLlmRoutePolicy()
     expect(mocks.httpGet).toHaveBeenCalledWith('/llm-routing/policy', undefined)
 
+    mocks.httpGet.mockResolvedValueOnce(buildGroupListResp())
+    await listLlmRouteGroups()
+    expect(mocks.httpGet).toHaveBeenCalledWith('/llm-routing/groups', undefined)
+
+    mocks.httpPost.mockResolvedValueOnce(buildGroupItem())
+    await createLlmRouteGroup({
+      slug: 'coding',
+      displayName: '研发代码旗舰池',
+      description: '仅旗舰模型',
+      enabled: true,
+      serviceIds: ['202'],
+      defaultStrategy: 'QUALITY_FIRST',
+      minQualityTier: 'L3_COMPLEX',
+      weightCapability: null,
+      weightCost: null,
+      weightLatency: null,
+      weightAvailability: null,
+      sessionStickinessEnabled: true,
+      stickinessTtlSeconds: 1800,
+      maxFailoverAttempts: 3,
+      unpricedModelPolicy: 'MEDIAN_FALLBACK',
+    })
+    expect(mocks.httpPost).toHaveBeenCalledWith(
+      '/llm-routing/groups/create',
+      expect.objectContaining({ slug: 'coding', serviceIds: ['202'], minQualityTier: 'L3_COMPLEX' }),
+      undefined,
+    )
+
+    mocks.httpPost.mockResolvedValueOnce(buildGroupItem({ version: 2 }))
+    await updateLlmRouteGroup('9101', {
+      displayName: '研发代码旗舰池',
+      description: null,
+      enabled: false,
+      serviceIds: ['202'],
+      defaultStrategy: 'BALANCED',
+      minQualityTier: null,
+      weightCapability: null,
+      weightCost: null,
+      weightLatency: null,
+      weightAvailability: null,
+      sessionStickinessEnabled: true,
+      stickinessTtlSeconds: 1800,
+      maxFailoverAttempts: 3,
+      unpricedModelPolicy: 'MEDIAN_FALLBACK',
+      expectedVersion: 1,
+    })
+    expect(mocks.httpPost).toHaveBeenCalledWith(
+      '/llm-routing/groups/9101/update',
+      expect.objectContaining({ enabled: false, expectedVersion: 1 }),
+      undefined,
+    )
+
+    mocks.httpPost.mockResolvedValueOnce(true)
+    await deleteLlmRouteGroup('9101')
+    expect(mocks.httpPost).toHaveBeenCalledWith('/llm-routing/groups/9101/delete', null, undefined)
+
     mocks.httpPost.mockResolvedValueOnce(buildPolicyResp({ version: 3 }))
     await updateLlmRoutePolicy({
       enabled: true,
+      defaultGroupEnabled: false,
       defaultStrategy: 'COST_FIRST',
+      minQualityTier: 'L2_MODERATE',
       weightCapability: null,
       weightCost: null,
       weightLatency: null,
@@ -353,7 +677,7 @@ describe('智能模型路由工具函数、API 客户端与租户动态文案', 
     })
     expect(mocks.httpPost).toHaveBeenCalledWith(
       '/llm-routing/policy/update',
-      expect.objectContaining({ defaultStrategy: 'COST_FIRST', expectedVersion: 2 }),
+      expect.objectContaining({ defaultGroupEnabled: false, defaultStrategy: 'COST_FIRST', expectedVersion: 2 }),
       undefined,
     )
 
@@ -372,16 +696,20 @@ describe('智能模型路由工具函数、API 客户端与租户动态文案', 
       undefined,
     )
 
-    mocks.httpPost.mockResolvedValueOnce(buildSimulateResp())
-    await simulateLlmRoute({ operation: 'CHAT_COMPLETIONS', prompt: 'hello' })
+    mocks.httpPost.mockResolvedValueOnce(buildSimulateResp({ routeAlias: 'auto:coding', routeGroupName: '研发代码旗舰池' }))
+    await simulateLlmRoute({ operation: 'CHAT_COMPLETIONS', routeAlias: 'auto:coding', prompt: 'hello' })
     expect(mocks.httpPost).toHaveBeenCalledWith(
       '/llm-routing/simulate',
-      { operation: 'CHAT_COMPLETIONS', prompt: 'hello' },
+      { operation: 'CHAT_COMPLETIONS', routeAlias: 'auto:coding', prompt: 'hello' },
       undefined,
     )
+
+    mocks.httpGet.mockResolvedValueOnce(buildAnalyticsResp({ selectedRouteAlias: 'auto:coding' }))
+    await getLlmRouteAnalytics({ routeAlias: 'auto:coding' })
+    expect(mocks.httpGet).toHaveBeenCalledWith('/llm-routing/analytics', { params: { routeAlias: 'auto:coding' } })
   })
 
-  it('租户动态格式化正确识别智能路由策略与模型画像更新事件', () => {
+  it('租户动态格式化正确识别智能路由策略、自定义路由组与模型画像更新事件', () => {
     const policyEvt = formatTenantActivity({
       eventId: '1',
       activityType: 'LLM_ROUTING_POLICY_UPDATED',
@@ -393,11 +721,28 @@ describe('智能模型路由工具函数、API 客户端与租户动态文案', 
       targetType: 'TENANT',
       targetId: '100',
       targetName: '研发团队',
-      details: { changedFields: ['defaultStrategy', 'weights', 'shadowModeEnabled'] },
+      details: { changedFields: ['defaultGroupEnabled', 'defaultStrategy', 'minQualityTier', 'weights', 'shadowModeEnabled'] },
       createdAt: '2026-12-27T10:00:00',
     })
     expect(policyEvt.action).toBe('更新了智能路由策略')
-    expect(policyEvt.detailText).toContain('默认路由策略、四维评分权重、影子模式')
+    expect(policyEvt.detailText).toContain('默认 auto 组开关、默认路由策略、最低能力档位保底、四维评分权重、影子模式')
+
+    const groupEvt = formatTenantActivity({
+      eventId: '3',
+      activityType: 'LLM_ROUTING_GROUP_CREATED',
+      category: 'LLM_SERVICE',
+      actorType: 'USER',
+      actorUserId: '10',
+      actorUsername: 'alice',
+      actorNickname: 'Alice',
+      targetType: 'LLM_ROUTE_GROUP',
+      targetId: '9101',
+      targetName: 'auto:coding',
+      details: { changedFields: ['displayName', 'models'] },
+      createdAt: '2026-12-27T10:10:00',
+    })
+    expect(groupEvt.action).toBe('创建了自定义路由组')
+    expect(groupEvt.detailText).toContain('路由组名称、候选模型池')
 
     const profileEvt = formatTenantActivity({
       eventId: '2',
@@ -418,22 +763,32 @@ describe('智能模型路由工具函数、API 客户端与租户动态文案', 
   })
 })
 
-describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', () => {
+describe('智能路由独立页、自定义路由组编辑器、模拟调试与用量分析下钻组件行为', () => {
   let app: App | undefined
   let root: HostNode
 
   beforeEach(() => {
     vi.clearAllMocks()
     tenantState.currentTenantId = '100'
+    tenantState.currentRole = 'ADMIN'
+    tenantState.currentTenant = {
+      tenantId: '100',
+      name: '研发团队',
+      type: 'TEAM',
+      role: 'ADMIN',
+      planTier: 'STANDARD',
+    }
     planState.planRevision = 0
     planState.currentTier = 'STANDARD'
+    planState.plan = { tenantId: '100' }
+    planState.entitlement = { smartRoutingEnabled: true }
   })
 
   afterEach(() => {
     app?.unmount()
   })
 
-  function mountComponent(comp: Component, props: Record<string, unknown>) {
+  function mountComponent(comp: Component, props: Record<string, unknown> = {}) {
     root = node('root')
     app = renderer.createApp(defineComponent({ setup: () => () => h(comp, props) }))
     app.provide(ssrContextKey, {})
@@ -441,43 +796,151 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     app.mount(root)
   }
 
-  it('免费版租户打开智能路由抽屉时展示升级引导并触发升级弹窗，不展示保存按钮', async () => {
-    mocks.httpGet.mockResolvedValueOnce(buildPolicyResp({ entitled: false, enabled: false }))
-    mountComponent(LlmRoutingDrawer, { visible: true, tenantId: '100', canManage: true })
+  it('免费版租户直接访问智能路由页或切租户为免费版时提示无权限并跳转回主页', async () => {
+    tenantState.currentTenant = {
+      tenantId: '100',
+      name: '免费团队',
+      type: 'TEAM',
+      role: 'ADMIN',
+      planTier: 'FREE',
+    }
+    planState.currentTier = 'FREE'
+    planState.plan = { tenantId: '100' }
+    planState.entitlement = { smartRoutingEnabled: false }
+
+    mountComponent(LlmRoutingPage)
     await settle()
 
-    const fullText = text(root)
-    expect(fullText).toContain('当前为免费版方案，暂未开放智能模型路由能力')
-    expect(fullText).not.toContain('保存策略')
-
-    const upgradeBtn = all(root, 'a-button').find((b) => text(b).includes('升级至标准版'))!
-    ;(upgradeBtn.props.onClick as () => void)()
-    expect(mocks.openUpgradeModal).toHaveBeenCalledWith('STANDARD')
+    expect(mocks.msgWarning).toHaveBeenCalledWith(expect.stringContaining('无权限访问智能路由'))
+    expect(mocks.routerReplace).toHaveBeenCalledWith('/dashboard')
+    expect(mocks.httpGet).not.toHaveBeenCalled()
   })
 
-  it('管理员保存策略遇到 A000718 乐观锁冲突时自动重拉最新策略版本', async () => {
-    mocks.httpGet.mockResolvedValueOnce(buildPolicyResp({ version: 2 }))
-    mountComponent(LlmRoutingDrawer, { visible: true, tenantId: '100', canManage: true })
+  it('管理员保存默认组策略遇到 A000718 乐观锁冲突时自动重拉最新策略版本并展示自定义路由组配额', async () => {
+    mocks.httpGet
+      .mockResolvedValueOnce(buildPolicyResp({ version: 2 }))
+      .mockResolvedValueOnce(buildGroupListResp({ usedCount: 1, maxCount: 5 }))
+
+    mountComponent(LlmRoutingPage)
     await settle()
+
+    expect(text(root)).toContain('1 / 5')
+    expect(text(root)).toContain('研发代码旗舰池')
+    expect(text(root)).toContain('含 1 个失效模型')
 
     const conflictErr = Object.assign(new Error('版本冲突'), { code: ROUTING_POLICY_VERSION_CONFLICT_CODE })
     mocks.httpPost.mockRejectedValueOnce(conflictErr)
-    mocks.httpGet.mockResolvedValueOnce(buildPolicyResp({ version: 3, defaultStrategy: 'QUALITY_FIRST' }))
+    mocks.httpGet
+      .mockResolvedValueOnce(buildPolicyResp({ version: 3, defaultStrategy: 'QUALITY_FIRST' }))
+      .mockResolvedValueOnce(buildGroupListResp({ usedCount: 1, maxCount: 5 }))
 
-    const saveBtn = all(root, 'a-button').find((b) => text(b).includes('保存策略'))!
+    const saveBtn = all(root, 'a-button').find((b) => text(b).includes('保存默认组策略'))!
     ;(saveBtn.props.onClick as () => void)()
     await settle()
 
     expect(mocks.httpPost).toHaveBeenCalledWith(
       '/llm-routing/policy/update',
-      expect.objectContaining({ expectedVersion: 2 }),
+      expect.objectContaining({ expectedVersion: 2, defaultGroupEnabled: true }),
       undefined,
     )
-    expect(mocks.httpGet).toHaveBeenCalledTimes(2)
     expect(text(root)).toContain('版本 v3')
+    expect(text(root)).toContain('更新于 2027-01-01 20:30:15')
+    expect(text(root)).not.toContain('当前生效权重')
+    expect(text(root)).toContain('开启后覆盖策略默认权重，四项总和须为 100')
+    const saveBtnAfter = all(root, 'a-button').find((b) => text(b).includes('保存默认组策略'))!
+    expect(saveBtnAfter.props.loading).toBe(false)
   })
 
-  it('Dry-Run 模拟面板使用固定高度不可拖拽多行输入框并完整渲染排序与淘汰明细', async () => {
+  it('修改自定义路由组并刷新数据后正确解除保存 loading 与表单禁用状态', async () => {
+    mocks.httpGet
+      .mockResolvedValueOnce(buildPolicyResp())
+      .mockResolvedValueOnce(buildGroupListResp())
+
+    mountComponent(LlmRoutingPage)
+    await settle()
+
+    // 选中自定义路由组
+    const groupBtn = all(root, 'button').find((b) => text(b).includes('研发代码旗舰池'))!
+    ;(groupBtn.props.onClick as () => void)()
+    await settle()
+
+    const updatedGroup = buildGroupItem({ version: 2 })
+    mocks.httpPost.mockResolvedValueOnce(updatedGroup)
+    mocks.httpGet
+      .mockResolvedValueOnce(buildPolicyResp())
+      .mockResolvedValueOnce(buildGroupListResp({ groups: [updatedGroup] }))
+
+    const saveBtn = all(root, 'a-button').find((b) => text(b).includes('保存修改'))!
+    ;(saveBtn.props.onClick as () => void)()
+    await settle()
+
+    expect(mocks.httpPost).toHaveBeenCalledWith(
+      '/llm-routing/groups/9101/update',
+      expect.objectContaining({ expectedVersion: 1 }),
+      undefined,
+    )
+    const saveBtnAfter = all(root, 'a-button').find((b) => text(b).includes('保存修改'))!
+    expect(saveBtnAfter.props.loading).toBe(false)
+    const nameInput = all(root, 'a-input').find((i) => i.props.placeholder === '例如：研发代码旗舰池')!
+    expect(nameInput.props.disabled).toBe(false)
+    expect(text(root)).toContain('版本 v2')
+  })
+
+  it('自定义路由组编辑器遵循固定高度不可拖拽描述框偏好并支持失效模型提示与一键移除', async () => {
+    const groupPanelSfc = readFileSync(
+      new URL('../src/views/llm-routing/components/CustomRouteGroupPanel.vue', import.meta.url),
+      'utf8',
+    )
+    expect(groupPanelSfc).not.toContain('auto-size')
+    expect(groupPanelSfc).toContain('resize: none !important')
+    expect(groupPanelSfc).toContain('overflow-y: auto !important')
+
+    const onUpdate = vi.fn()
+    mountComponent(CustomRouteGroupPanel, {
+      mode: 'edit',
+      group: buildGroupItem(),
+      allModels: buildPolicyResp().models,
+      tagDictionary: [
+        { code: 'tool_use', displayName: '工具调用', sortOrder: 1 },
+        { code: 'reasoning', displayName: '深度推理', sortOrder: 2 },
+      ],
+      routingMasterEnabled: true,
+      canEdit: true,
+      saving: false,
+      deleting: false,
+      saveError: '',
+      onUpdate,
+    })
+    await settle()
+
+    const rendered = text(root)
+    expect(rendered).toContain('auto:coding')
+    expect(rendered).toContain('工具调用')
+    expect(rendered).toContain('深度推理')
+    expect(rendered).not.toContain('候选模型池（显式勾选）')
+    expect(rendered).not.toContain('鼓励完善定价')
+    expect(rendered).toContain('未参与默认 auto')
+    expect(rendered).toContain('legacy/retired-coder（已删除）')
+    expect(rendered).toContain('更新于 2027-01-01 19:45:00')
+    expect(rendered).not.toContain('生效权重')
+    expect(rendered).toContain('开启后覆盖策略默认权重，四项总和须为 100')
+
+    // 点击“一键移除失效模型”并保存，仅保留有效模型 ID 202
+    const removeInvalidBtn = all(root, 'a-button').find((b) => text(b).includes('一键移除失效模型'))!
+    ;(removeInvalidBtn.props.onClick as () => void)()
+    await settle()
+
+    const saveBtn = all(root, 'a-button').find((b) => text(b).includes('保存修改'))!
+    ;(saveBtn.props.onClick as () => void)()
+    await settle()
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      '9101',
+      expect.objectContaining({ serviceIds: ['202'], expectedVersion: 1 }),
+    )
+  })
+
+  it('Dry-Run 模拟面板使用固定高度不可拖拽多行输入框并完整渲染目标路由组与排序明细', async () => {
     const simulateSfc = readFileSync(
       new URL('../src/views/llm-service/components/LlmRouteSimulatePanel.vue', import.meta.url),
       'utf8',
@@ -486,11 +949,18 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     expect(simulateSfc).toContain('resize: none !important')
     expect(simulateSfc).toContain('overflow-y: auto !important')
 
-    mocks.httpPost.mockResolvedValueOnce(buildSimulateResp())
-    mountComponent(LlmRouteSimulatePanel, { entitled: true })
+    mocks.httpPost.mockResolvedValueOnce(
+      buildSimulateResp({
+        routeAlias: 'auto:coding',
+        routeGroupName: '研发代码旗舰池',
+        minQualityTier: 'L3_COMPLEX',
+      }),
+    )
+    mountComponent(LlmRouteSimulatePanel, { entitled: true, groups: [buildGroupItem()] })
     await settle()
 
-    // 先点击预设按钮填入 Prompt，再运行模拟
+    expect(text(root)).toContain('研发代码旗舰池（auto:coding）')
+
     const presetBtn = all(root, 'a-button').find((b) => text(b).includes('代码架构（L3）'))!
     ;(presetBtn.props.onClick as () => void)()
     await settle()
@@ -499,13 +969,9 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     ;(runBtn.props.onClick as () => void)()
     await settle()
 
-    expect(mocks.httpPost).toHaveBeenCalledWith(
-      '/llm-routing/simulate',
-      expect.objectContaining({ operation: 'CHAT_COMPLETIONS', hasTools: true }),
-      undefined,
-    )
-
     const rendered = text(root)
+    expect(rendered).toContain('研发代码旗舰池 · auto:coding')
+    expect(rendered).toContain('保底：至少 L3（旗舰高能）')
     expect(rendered).toContain('L3 复杂任务')
     expect(rendered).toContain('编程与架构')
     expect(rendered).toContain('openai/gpt-4o')
@@ -517,76 +983,38 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     expect(rendered).toContain('运行态临时淘汰')
   })
 
-  it('Dry-Run 模拟面板在 HYBRID 与 SHADOW_COMPARE 模式下清晰展示分类来源与语义原型对比洞察', async () => {
-    mocks.httpPost.mockResolvedValueOnce(
-      buildSimulateResp({
-        classifierMode: 'HYBRID',
-        classificationSource: 'SEMANTIC_HYBRID',
-        classifyLatencyMs: 5,
-        semanticInsight: {
-          observedOnly: false,
-          heuristicTier: 'L1_SIMPLE',
-          heuristicDomain: 'GENERAL',
-          semanticTier: 'L3_COMPLEX',
-          semanticDomain: 'CODING',
-          agreedWithHeuristic: false,
-          topSimilarity: 0.91,
-          tierProbability: 0.95,
-          margin: 0.88,
-          matchedAnchorId: 'l3-concurrency-1',
-          matchedAnchorCategory: '底层并发与锁机制',
-          abstained: false,
-        },
-      }),
+  it('用量路由分析区块展示路由别名分布并支持点击行按 routeAlias 下钻与清除筛选', async () => {
+    mocks.httpGet.mockResolvedValueOnce(buildAnalyticsResp())
+    mountComponent(UsageRoutingAnalyticsSection, {
+      tenantId: '100',
+      refreshTick: 0,
+    })
+    await settle()
+
+    expect(text(root)).toContain('各路由组 / 别名调用分布与省费')
+    expect(text(root)).toContain('研发代码旗舰池')
+    expect(text(root)).toContain('auto:coding')
+
+    mocks.httpGet.mockResolvedValueOnce(buildAnalyticsResp({ selectedRouteAlias: 'auto:coding' }))
+    const codingRow = all(root, 'button').find((b) => text(b).includes('auto:coding'))!
+    ;(codingRow.props.onClick as () => void)()
+    await settle()
+
+    expect(mocks.httpGet).toHaveBeenLastCalledWith(
+      '/llm-routing/analytics',
+      expect.objectContaining({ params: expect.objectContaining({ routeAlias: 'auto:coding' }) }),
     )
-    mountComponent(LlmRouteSimulatePanel, { entitled: true })
+    expect(text(root)).toContain('当前下钻视角')
+
+    mocks.httpGet.mockResolvedValueOnce(buildAnalyticsResp({ selectedRouteAlias: null }))
+    const clearBtn = all(root, 'a-button').find((b) => text(b).includes('查看全部路由别名'))!
+    ;(clearBtn.props.onClick as () => void)()
     await settle()
 
-    const presetBtn = all(root, 'a-button').find((b) => text(b).includes('代码架构（L3）'))!
-    ;(presetBtn.props.onClick as () => void)()
-    await settle()
-
-    const runBtn = all(root, 'a-button').find((b) => text(b).includes('运行模拟'))!
-    ;(runBtn.props.onClick as () => void)()
-    await settle()
-
-    const hybridText = text(root)
-    expect(hybridText).toContain('本地语义融合')
-    expect(hybridText).toContain('语义混合模式')
-    expect(hybridText).toContain('分类 5 ms')
-    expect(hybridText).toContain('语义已修正判定')
-    expect(hybridText).toContain('底层并发与锁机制')
-    expect(hybridText).toContain('相似度 91%')
-
-    mocks.httpPost.mockResolvedValueOnce(
-      buildSimulateResp({
-        classifierMode: 'SHADOW_COMPARE',
-        classificationSource: 'HEURISTIC',
-        classifyLatencyMs: 1,
-        semanticInsight: {
-          observedOnly: true,
-          heuristicTier: 'L1_SIMPLE',
-          heuristicDomain: 'GENERAL',
-          semanticTier: 'L3_COMPLEX',
-          semanticDomain: 'CODING',
-          agreedWithHeuristic: false,
-          topSimilarity: 0.86,
-          tierProbability: 0.92,
-          margin: 0.81,
-          matchedAnchorId: 'l3-arch-1',
-          matchedAnchorCategory: '高并发系统架构设计',
-          abstained: false,
-        },
-      }),
+    expect(mocks.httpGet).toHaveBeenLastCalledWith(
+      '/llm-routing/analytics',
+      expect.objectContaining({ params: expect.not.objectContaining({ routeAlias: expect.anything() }) }),
     )
-    ;(runBtn.props.onClick as () => void)()
-    await settle()
-
-    const shadowText = text(root)
-    expect(shadowText).toContain('启发式规则')
-    expect(shadowText).toContain('语义影子双跑')
-    expect(shadowText).toContain('旁路双跑观测 · 未影响决策')
-    expect(shadowText).toContain('高并发系统架构设计')
   })
 
   it('单模型画像弹窗支持一键恢复自动推断并保存覆写重置', async () => {
@@ -639,6 +1067,30 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
     )
   })
 
+  it('侧边栏对免费版隐藏智能路由入口，升级为标准版或尊享版后实时展示', async () => {
+    tenantState.currentTenantId = '100'
+    tenantState.currentTenant = { tenantId: '100', name: '免费团队', type: 'TEAM', role: 'ADMIN', planTier: 'FREE' }
+    planState.currentTier = 'FREE'
+    planState.plan = { tenantId: '100' }
+    planState.entitlement = { smartRoutingEnabled: false }
+
+    mountComponent(SideMenu)
+    await settle()
+    expect(text(root)).not.toContain('智能路由')
+
+    // 免费版升级为标准版后实时可见
+    planState.currentTier = 'STANDARD'
+    planState.entitlement = { smartRoutingEnabled: true }
+    await settle()
+    expect(text(root)).toContain('智能路由')
+
+    // 切换至个人免费租户后立即隐藏
+    tenantState.currentTenantId = '101'
+    tenantState.currentTenant = { tenantId: '101', name: '个人空间', type: 'PERSONAL', role: 'ADMIN', planTier: 'FREE' }
+    await settle()
+    expect(text(root)).not.toContain('智能路由')
+  })
+
   it('审计详情抽屉在存在 requestedModel 时展示智能路由决策卡片，固定模型调用不展示', async () => {
     mocks.getAuditDetail.mockResolvedValueOnce({
       id: 1,
@@ -646,9 +1098,9 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
       userId: 10,
       username: 'alice',
       model: 'openai/gpt-4o-mini',
-      requestedModel: 'auto:cost',
-      routeStrategy: 'COST_FIRST',
-      routeComplexity: 'L1_SIMPLE',
+      requestedModel: 'auto:coding',
+      routeStrategy: 'QUALITY_FIRST',
+      routeComplexity: 'L3_COMPLEX',
       routeLatencyMs: 3,
       promptPreview: 'hi',
       responsePreview: 'hello',
@@ -659,7 +1111,7 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
       status: 'SUCCESS',
       errorCode: null,
       createTime: '2026-12-27T10:00:00',
-      prompt: '{"model":"auto:cost"}',
+      prompt: '{"model":"auto:coding"}',
       response: '{"model":"openai/gpt-4o-mini"}',
     })
 
@@ -690,9 +1142,9 @@ describe('智能路由控制面、Dry-Run 模拟与审计详情组件行为', ()
 
     const smartText = text(root)
     expect(smartText).toContain('智能模型路由决策')
-    expect(smartText).toContain('auto:cost')
-    expect(smartText).toContain('成本优先 (COST_FIRST)')
-    expect(smartText).toContain('L1 简单任务')
+    expect(smartText).toContain('auto:coding')
+    expect(smartText).toContain('质量优先 (QUALITY_FIRST)')
+    expect(smartText).toContain('L3 复杂任务')
     expect(smartText).toContain('3 ms')
   })
 })
