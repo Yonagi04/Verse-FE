@@ -98,6 +98,11 @@ const code = template.code
   transpileModule(code, { compilerOptions: { target: ScriptTarget.ES2022 } }).outputText,
 )(Vue)
 
+const all = (n: HostNode, type: string): HostNode[] => [
+  ...(n.type === type ? [n] : []),
+  ...n.children.flatMap((child) => all(child, type)),
+]
+
 async function settle() {
   for (let i = 0; i < 6; i++) {
     await Promise.resolve()
@@ -112,7 +117,7 @@ async function mountPage() {
   root = node('root')
   app = renderer.createApp(defineComponent({ setup: () => () => h(AuditList) }))
   app.provide(ssrContextKey, {})
-  for (const tag of ['a-card', 'a-result', 'a-button', 'a-select', 'a-table', 'a-tag', 'a-empty']) {
+  for (const tag of ['a-card', 'a-result', 'a-button', 'a-select', 'a-tag', 'a-empty']) {
     app.component(tag, defineComponent({
       inheritAttrs: false,
       setup(_, { attrs, slots }) {
@@ -120,6 +125,15 @@ async function mountPage() {
       },
     }))
   }
+  app.component('a-table', defineComponent({
+    inheritAttrs: false,
+    setup(_, { attrs, slots }) {
+      return () => {
+        const rows = (attrs['data-source'] as unknown[] | undefined) ?? []
+        return h('a-table', attrs, rows.length === 0 ? (slots.emptyText?.() ?? []) : (slots.default?.() ?? []))
+      }
+    },
+  }))
   app.component('router-link', defineComponent({
     inheritAttrs: false,
     setup(_, { attrs, slots }) {
@@ -181,5 +195,29 @@ describe('AuditList 套餐升级与租户切换防重加载', () => {
     planState.entitlement = { auditEnabled: false }
     await settle()
     expect(mocks.listAuditLogs).toHaveBeenCalledTimes(1)
+  })
+
+  it('空态提示在筛选特定成员时明确提示可能尚未产生调用记录', async () => {
+    tenantState.currentTenant = { tenantId: '20', name: '团队 B', type: 'TEAM', role: 'ADMIN', planTier: 'STANDARD' }
+    tenantState.currentTenantId = '20'
+    planState.plan = { tenantId: '20' }
+    planState.entitlement = { auditEnabled: true }
+    mocks.getTenantMembers.mockResolvedValue({
+      tenantMembers: [{ userId: '101', username: 'alice', nickname: 'Alice', role: 'MEMBER', joinedAt: '' }],
+    })
+
+    await mountPage()
+    expect(all(root, 'a-empty')[0]?.props.description).toBe(
+      '暂无审计记录，可能尚未产生调用记录，或租户未开启「模型调用审计」',
+    )
+
+    const memberSelect = all(root, 'a-select')[0]!
+    ;(memberSelect.props['onUpdate:value'] as (v: string | null) => void)('101')
+    await settle()
+
+    expect(mocks.listAuditLogs).toHaveBeenLastCalledWith('20', 1, 10, '101', { silentError: true })
+    expect(all(root, 'a-empty')[0]?.props.description).toBe(
+      '该成员暂无审计记录，可能尚未产生调用记录，或租户未开启「模型调用审计」',
+    )
   })
 })
