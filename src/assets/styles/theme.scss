@@ -205,6 +205,8 @@ html[data-theme='dark'] {
   .ant-notification .ant-notification-notice-icon-info,
   .ant-modal-confirm-info .ant-modal-confirm-body > .anticon { color: var(--verse-link); }
   .ant-modal-root .ant-modal-mask { background: var(--verse-overlay); }
+  .ant-modal-confirm .ant-btn-default,
+  .ant-modal-confirm .ant-btn-primary { box-shadow: none; }
   .ant-modal-confirm .ant-btn-default { color: var(--verse-text-primary); background: var(--verse-surface); border-color: var(--verse-border-input); }
   .ant-modal-confirm .ant-btn-default:not(:disabled):hover { color: var(--verse-link); border-color: var(--verse-link); background: var(--verse-hover); }
   .ant-modal-confirm .ant-btn-primary { color: var(--verse-on-primary); background: var(--verse-primary-solid); border-color: var(--verse-primary-solid); }

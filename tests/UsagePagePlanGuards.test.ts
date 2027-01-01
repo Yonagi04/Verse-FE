@@ -5,6 +5,7 @@ import { compileScript, compileTemplate, parse } from '@vue/compiler-sfc'
 import { readFileSync } from 'node:fs'
 import { ScriptTarget, transpileModule } from 'typescript'
 import UsagePage from '../src/views/usage/UsagePage.vue'
+import { resolvePresetRange } from '../src/utils/usage'
 import type { TenantPlanEntitlement } from '../src/types/tenantPlan'
 
 const mocks = vi.hoisted(() => ({
@@ -259,6 +260,33 @@ describe('UsagePage 套餐时间预设、切租户收敛与上周期对比约束
     expect(mocks.openUpgradeModal).toHaveBeenCalledWith('STANDARD')
   })
 
+  it('首次进入页面默认选中近 7 天并同步回显起止日期，清空自定义日期后恢复近 7 天范围', async () => {
+    tenantState.currentTenantId = '10'
+    tenantState.currentTenant = { tenantId: '10', name: '标准团队', type: 'TEAM', role: 'ADMIN', planTier: 'STANDARD' }
+    planState.currentTier = 'STANDARD'
+    planState.plan = { tenantId: '10' }
+    planState.entitlement = makeEntitlement('STANDARD')
+
+    await mountPage()
+
+    const expectedRange = resolvePresetRange('7d').dateRange
+    const presetGroup = all(root, 'a-radio-group')[0]!
+    const rangePicker = all(root, 'a-range-picker')[0]!
+    expect(presetGroup.props.value).toBe('7d')
+    expect(rangePicker.props.value).toEqual(expectedRange)
+    expect(all(root, 'a-tag')).toHaveLength(0)
+
+    ;(rangePicker.props['onUpdate:value'] as (v: [string, string] | null) => void)(['2026-12-01', '2026-12-05'])
+    await settle()
+    expect(presetGroup.props.value).toBe('')
+    expect(rangePicker.props.value).toEqual(['2026-12-01', '2026-12-05'])
+
+    ;(rangePicker.props['onUpdate:value'] as (v: [string, string] | null) => void)(null)
+    await settle()
+    expect(presetGroup.props.value).toBe('7d')
+    expect(rangePicker.props.value).toEqual(resolvePresetRange('7d').dateRange)
+  })
+
   it('从标准版（30d/对比开启）切换到免费版租户时自动收敛至 7d/day 并关闭对比，避免 A001812 报错', async () => {
     tenantState.currentTenantId = '10'
     tenantState.currentTenant = { tenantId: '10', name: '标准团队', type: 'TEAM', role: 'ADMIN', planTier: 'STANDARD' }
@@ -279,11 +307,13 @@ describe('UsagePage 套餐时间预设、切租户收敛与上周期对比约束
     tenantState.currentTenantId = '20'
     await settle()
 
+    const expectedRange = resolvePresetRange('7d').dateRange!
     expect(mocks.getUsageTimeseries).toHaveBeenCalledTimes(1)
     const [calledTenantId, calledParams] = mocks.getUsageTimeseries.mock.calls[0]!
     expect(calledTenantId).toBe('20')
     expect((calledParams as { granularity: string; from?: string }).granularity).toBe('day')
-    expect((calledParams as { from?: string }).from).toBeUndefined()
+    expect((calledParams as { from?: string }).from).toBe(`${expectedRange[0]}T00:00:00`)
+    expect(all(root, 'a-range-picker')[0]!.props.value).toEqual(expectedRange)
     expect(all(root, 'usage-trend')[0]!.props['compare-enabled']).toBe(false)
   })
 })
