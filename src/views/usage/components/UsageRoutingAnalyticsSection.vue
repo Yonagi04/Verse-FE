@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import {
+  CloseCircleOutlined,
   CrownOutlined,
+  FilterOutlined,
   InfoCircleOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons-vue'
@@ -14,6 +16,7 @@ import {
   formatFenStringToYuan,
   formatRatioPercent,
   type LlmRouteAnalyticsRespDTO,
+  type RouteAliasStatItem,
 } from '@/types/llmRouting'
 
 const props = defineProps<{
@@ -31,6 +34,7 @@ const planStore = useTenantPlanStore()
 const loading = ref(false)
 const data = ref<LlmRouteAnalyticsRespDTO | null>(null)
 const loadError = ref('')
+const selectedRouteAlias = ref<string | undefined>(undefined)
 let seq = 0
 
 /** 校验当前日期范围是否超过路由分析 90 天硬上限（避免尊享版选 91~366d 触发全局报错弹窗） */
@@ -46,8 +50,21 @@ const rangeExceeds90Days = computed(() => {
 })
 
 const hasRoutedTraffic = computed(() => (data.value?.summary?.routedRequests ?? 0) > 0)
-
+const aliasDistribution = computed<RouteAliasStatItem[]>(() => data.value?.routeAliasDistribution ?? [])
 const savingsNumeric = computed(() => Number(data.value?.savings?.estimatedSavingsFen ?? '0'))
+
+const aliasFilterOptions = computed(() => {
+  const opts = aliasDistribution.value.map((item) => ({
+    value: item.routeAlias,
+    label: item.displayName && item.displayName !== item.routeAlias
+      ? `${item.displayName} (${item.routeAlias})`
+      : item.routeAlias,
+  }))
+  if (selectedRouteAlias.value && !opts.some((o) => o.value === selectedRouteAlias.value)) {
+    opts.unshift({ value: selectedRouteAlias.value, label: selectedRouteAlias.value })
+  }
+  return opts
+})
 
 async function fetchAnalytics() {
   if (!props.tenantId) {
@@ -71,6 +88,7 @@ async function fetchAnalytics() {
         userId: props.userId,
         apiKeyId: props.apiKeyId,
         serviceId: props.serviceId,
+        ...(selectedRouteAlias.value ? { routeAlias: selectedRouteAlias.value } : {}),
       },
       { silentError: true },
     )
@@ -85,7 +103,23 @@ async function fetchAnalytics() {
 }
 
 watch(
-  () => [props.tenantId, props.from, props.to, props.userId, props.apiKeyId, props.serviceId, props.refreshTick],
+  () => props.tenantId,
+  () => {
+    selectedRouteAlias.value = undefined
+  },
+)
+
+watch(
+  () => [
+    props.tenantId,
+    props.from,
+    props.to,
+    props.userId,
+    props.apiKeyId,
+    props.serviceId,
+    selectedRouteAlias.value,
+    props.refreshTick,
+  ],
   () => {
     void fetchAnalytics()
   },
@@ -96,12 +130,33 @@ function openUpgrade() {
   planStore.openUpgradeModal('STANDARD')
 }
 
+function toggleAliasDrilldown(alias: string) {
+  selectedRouteAlias.value = selectedRouteAlias.value === alias ? undefined : alias
+}
+
+function clearAliasFilter() {
+  selectedRouteAlias.value = undefined
+}
+
 function strategyLabel(strategy: string): string {
   return ROUTE_STRATEGY_LABELS[strategy] ?? strategy
 }
 
 function complexityMeta(tier: string) {
   return COMPLEXITY_TIER_META[tier] ?? { label: tier, color: 'default' }
+}
+
+function aliasStatusTag(status: string): { label: string; color: string } | null {
+  switch (status) {
+    case 'DEFAULT':
+      return { label: '内置', color: 'blue' }
+    case 'DISABLED':
+      return { label: '已停用', color: 'orange' }
+    case 'DELETED':
+      return { label: '已删除', color: 'default' }
+    default:
+      return null
+  }
 }
 
 function ratioPercentNumber(ratioStr: string): number {
@@ -118,14 +173,33 @@ function ratioPercentNumber(ratioStr: string): number {
         <span class="title-icon"><ThunderboltOutlined /></span>
         <div>
           <h3 class="card-title">智能路由分析</h3>
-          <p class="card-subtitle">仅统计生产 API Key 转发流量（已对齐对账口径），不包含 PlayGround 调试流量</p>
+          <p class="card-subtitle">仅统计生产 API Key 转发流量（已对齐对账口径），支持按默认组与自定义命名路由组下钻对比</p>
         </div>
       </div>
       <div v-if="data?.entitled && data.summary" class="header-right">
+        <a-select
+          v-if="aliasFilterOptions.length > 0 || selectedRouteAlias"
+          v-model:value="selectedRouteAlias"
+          allow-clear
+          size="small"
+          placeholder="全部路由别名"
+          class="alias-filter-select"
+          :options="aliasFilterOptions"
+        />
         <a-tag color="blue">近 {{ data.windowDays }} 天</a-tag>
         <a-tag v-if="!data.canReadAll" color="default">仅本人数据</a-tag>
       </div>
     </header>
+
+    <div v-if="selectedRouteAlias && data?.entitled" class="drilldown-strip">
+      <FilterOutlined class="drilldown-icon" />
+      <span>
+        当前下钻视角：<strong><code>{{ selectedRouteAlias }}</code></strong>（下方指标、策略、复杂度与命中模型仅统计该路由别名流量）
+      </span>
+      <a-button type="link" size="small" @click="clearAliasFilter">
+        <CloseCircleOutlined /> 查看全部路由别名
+      </a-button>
+    </div>
 
     <a-alert
       v-if="rangeExceeds90Days"
@@ -148,7 +222,7 @@ function ratioPercentNumber(ratioStr: string): number {
       <CrownOutlined class="upgrade-icon" />
       <div class="upgrade-text">
         <strong>升级至标准版或尊享版即可启用智能模型路由与省费分析</strong>
-        <span>自动按请求难度、模型能力、分时价格与实时延迟动态选型，量化每一次 <code>model="auto"</code> 的成本优化。</span>
+        <span>自动按请求难度、模型能力、分时价格与实时延迟动态选型，量化每一次 <code>model="auto"</code> 与自定义路由组的成本优化。</span>
       </div>
       <a-button type="primary" size="small" @click="openUpgrade">升级方案</a-button>
     </div>
@@ -156,7 +230,7 @@ function ratioPercentNumber(ratioStr: string): number {
     <a-spin v-else-if="data?.entitled" :spinning="loading">
       <div class="kpi-grid">
         <div class="kpi-item">
-          <div class="kpi-label">智能路由占比</div>
+          <div class="kpi-label">{{ selectedRouteAlias ? '该别名占 API 流量比' : '智能路由占比' }}</div>
           <div class="kpi-value tabular">{{ formatRatioPercent(data.summary?.autoRatio) }}</div>
           <div class="kpi-meta tabular">
             {{ (data.summary?.routedRequests ?? 0).toLocaleString() }} / {{ (data.summary?.totalApiRequests ?? 0).toLocaleString() }} 次 API 请求
@@ -230,10 +304,66 @@ function ratioPercentNumber(ratioStr: string): number {
         </div>
       </div>
 
+      <div v-if="aliasDistribution.length > 0" class="alias-panel">
+        <div class="alias-panel-head">
+          <h4 class="panel-title">各路由组 / 别名调用分布与省费（点击任意行下钻）</h4>
+          <span class="alias-panel-hint">共 {{ aliasDistribution.length }} 个活跃别名</span>
+        </div>
+        <div class="alias-table">
+          <div class="alias-table-head">
+            <span>路由组 / 别名</span>
+            <span class="num">调用次数</span>
+            <span class="num">占路由比</span>
+            <span class="num">总 Token</span>
+            <span class="num">实付费用</span>
+            <span class="num">预估省费</span>
+          </div>
+          <button
+            v-for="item in aliasDistribution"
+            :key="item.routeAlias"
+            type="button"
+            class="alias-table-row"
+            :class="{ selected: selectedRouteAlias === item.routeAlias }"
+            @click="toggleAliasDrilldown(item.routeAlias)"
+          >
+            <span class="alias-identity">
+              <strong class="alias-display">{{ item.displayName }}</strong>
+              <code class="alias-code">{{ item.routeAlias }}</code>
+              <a-tag
+                v-if="aliasStatusTag(item.groupStatus)"
+                :color="aliasStatusTag(item.groupStatus)!.color"
+                class="mini-tag"
+              >
+                {{ aliasStatusTag(item.groupStatus)!.label }}
+              </a-tag>
+            </span>
+            <span class="num tabular">{{ item.requestCount.toLocaleString() }}</span>
+            <span class="num tabular">{{ formatRatioPercent(item.ratio) }}</span>
+            <span class="num tabular">{{ item.totalTokens.toLocaleString() }}</span>
+            <span class="num tabular">{{ formatFenStringToYuan(item.actualCostFen) }}</span>
+            <span
+              class="num tabular savings-cell"
+              :class="{
+                positive: item.estimatedSavingsFen != null && Number(item.estimatedSavingsFen) > 0,
+                negative: item.estimatedSavingsFen != null && Number(item.estimatedSavingsFen) < 0,
+              }"
+            >
+              <template v-if="item.estimatedSavingsFen != null">
+                {{ formatFenStringToYuan(item.estimatedSavingsFen) }}
+                <small v-if="item.savingsRate != null">({{ formatRatioPercent(item.savingsRate) }})</small>
+              </template>
+              <template v-else>--</template>
+            </span>
+          </button>
+        </div>
+      </div>
+
       <a-empty
         v-if="!hasRoutedTraffic"
         class="empty-traffic"
-        description="当前时间窗内暂无使用智能路由的 API 调用"
+        :description="selectedRouteAlias
+          ? `当前时间窗内暂无使用「${selectedRouteAlias}」的 API 调用`
+          : '当前时间窗内暂无使用智能路由的 API 调用'"
       />
 
       <div v-else class="detail-grid">
@@ -364,7 +494,37 @@ function ratioPercentNumber(ratioStr: string): number {
 .header-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.alias-filter-select {
+  width: 210px;
+}
+
+.drilldown-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: $radius-input;
+  border: 1px solid theme-alpha('link', 0.3);
+  background: theme-alpha('link', 0.05);
+  font-size: 12px;
+  color: $color-text-primary;
+
+  .drilldown-icon {
+    color: $color-primary;
+  }
+
+  code {
+    padding: 0 4px;
+    border-radius: 4px;
+    background: $color-bg;
+    color: $color-primary;
+    font-family: 'SF Mono', Consolas, 'Courier New', monospace;
+  }
 }
 
 .upgrade-strip {
@@ -463,6 +623,117 @@ function ratioPercentNumber(ratioStr: string): number {
 .kpi-meta {
   font-size: 12px;
   color: $color-text-secondary;
+}
+
+.alias-panel {
+  margin-top: 16px;
+  border: 1px solid $color-border;
+  border-radius: $radius-input;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.alias-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.alias-panel-hint {
+  font-size: 12px;
+  color: $color-text-secondary;
+}
+
+.alias-table {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-x: auto;
+}
+
+.alias-table-head,
+.alias-table-row {
+  display: grid;
+  grid-template-columns: minmax(200px, 1.8fr) 82px 72px 96px 92px 132px;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.alias-table-head {
+  color: $color-text-secondary;
+  padding: 0 8px 6px;
+  border-bottom: 1px solid $color-border;
+}
+
+.alias-table-row {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: $radius-button;
+  background: transparent;
+  padding: 7px 8px;
+  cursor: pointer;
+  text-align: left;
+  color: $color-text-primary;
+  transition: background 0.15s ease, border-color 0.15s ease;
+
+  &:hover {
+    background: $color-bg-secondary;
+  }
+
+  &.selected {
+    border-color: $color-primary;
+    background: theme-alpha('link', 0.06);
+  }
+}
+
+.alias-identity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.alias-display {
+  font-weight: 500;
+  color: $color-text-primary;
+}
+
+.alias-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: $color-bg-secondary;
+  color: $color-primary;
+  font-size: 11px;
+  font-family: 'SF Mono', Consolas, 'Courier New', monospace;
+}
+
+.mini-tag {
+  margin: 0;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.savings-cell {
+  font-weight: 500;
+
+  &.positive {
+    color: #16a34a;
+  }
+
+  &.negative {
+    color: #d97706;
+  }
+
+  small {
+    margin-left: 3px;
+    font-weight: 400;
+    opacity: 0.85;
+  }
 }
 
 .empty-traffic {
