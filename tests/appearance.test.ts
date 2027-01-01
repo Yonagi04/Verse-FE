@@ -172,8 +172,13 @@ describe('appearance selection and lifecycle', () => {
 
 describe('first visible frame', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
-  const bootstrap = html.match(/<script>([\s\S]*?)<\/script>/)![1]
+  const openTag = '<script>'
+  const closeTag = '</script>'
+  const start = html.indexOf(openTag)
+  const end = html.indexOf(closeTag, start)
+  const bootstrap = start >= 0 && end > start ? html.slice(start + openTag.length, end) : ''
   it('uses the same resolution rules before Vue, even with unavailable storage or media', () => {
+    expect(bootstrap.trim().length).toBeGreaterThan(0)
     for (const value of ['light', 'dark', 'auto', 'invalid', null]) {
       for (const systemDark of [false, true]) {
         const document = { documentElement: { dataset: { theme: '' }, style: { colorScheme: '' } } }
