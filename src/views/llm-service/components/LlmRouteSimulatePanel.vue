@@ -3,17 +3,20 @@ import { computed, reactive, ref } from 'vue'
 import { message } from 'ant-design-vue'
 import { ExperimentOutlined, ThunderboltOutlined } from '@ant-design/icons-vue'
 import { simulateLlmRoute } from '@/api/llmRouting'
+import type { TagInfo } from '@/types/llmService'
 import {
   CAPABILITY_TIER_LABELS,
   CLASSIFICATION_SOURCE_META,
   CLASSIFIER_MODE_LABELS,
   COMPLEXITY_TIER_META,
+  MIN_QUALITY_TIER_LABELS,
   PROFILE_SOURCE_META,
   ROUTE_STRATEGY_LABELS,
   ROUTE_STRATEGY_OPTIONS,
   TASK_DOMAIN_LABELS,
   formatEstimatedCostFen,
   formatRejectionReason,
+  type LlmRouteGroupItemRespDTO,
   type LlmRouteSimulateRespDTO,
   type ReasoningEffort,
   type RouteSimulateOperation,
@@ -22,6 +25,8 @@ import {
 
 const props = defineProps<{
   entitled: boolean
+  groups?: LlmRouteGroupItemRespDTO[]
+  tagDictionary?: TagInfo[]
 }>()
 
 const emit = defineEmits<{
@@ -33,6 +38,7 @@ const result = ref<LlmRouteSimulateRespDTO | null>(null)
 
 const form = reactive({
   operation: 'CHAT_COMPLETIONS' as RouteSimulateOperation,
+  routeAlias: 'auto',
   strategy: undefined as RouteStrategy | undefined,
   prompt: '',
   systemPrompt: '',
@@ -136,6 +142,26 @@ function sourceMeta(source: string) {
   return PROFILE_SOURCE_META[source] ?? { label: source, color: 'default' }
 }
 
+const customGroups = computed(() => props.groups ?? [])
+
+const tagNameMap = computed(() => {
+  const map = new Map<string, string>()
+  for (const tag of props.tagDictionary ?? []) {
+    map.set(tag.code, tag.displayName)
+  }
+  return map
+})
+
+function tagDisplayName(code: string): string {
+  return tagNameMap.value.get(code) ?? code
+}
+
+const minQualityTierLabel = computed(() => {
+  const floor = result.value?.minQualityTier
+  if (!floor) return null
+  return MIN_QUALITY_TIER_LABELS[floor] ?? floor
+})
+
 async function handleRunSimulate() {
   if (!props.entitled || simulating.value) return
   if (!form.prompt.trim()) {
@@ -146,6 +172,7 @@ async function handleRunSimulate() {
   try {
     result.value = await simulateLlmRoute({
       operation: form.operation,
+      ...(form.routeAlias && form.routeAlias !== 'auto' ? { routeAlias: form.routeAlias } : {}),
       prompt: form.prompt.trim(),
       ...(form.systemPrompt.trim() ? { systemPrompt: form.systemPrompt.trim() } : {}),
       ...(form.strategy ? { strategy: form.strategy } : {}),
@@ -189,7 +216,7 @@ async function handleRunSimulate() {
       </div>
 
       <a-form layout="vertical" class="simulate-form">
-        <div class="inline-grid">
+        <div class="inline-grid-3">
           <a-form-item label="模拟协议">
             <a-radio-group v-model:value="form.operation" button-style="solid" size="small">
               <a-radio-button value="CHAT_COMPLETIONS">Chat Completions</a-radio-button>
@@ -197,11 +224,32 @@ async function handleRunSimulate() {
             </a-radio-group>
           </a-form-item>
 
-          <a-form-item label="策略覆盖（可选）">
+          <a-form-item label="目标路由组">
+            <a-select v-model:value="form.routeAlias" style="width: 100%">
+              <a-select-opt-group label="内置默认组">
+                <a-select-option value="auto">默认路由组（auto）</a-select-option>
+                <a-select-option value="auto:balanced">默认 · 均衡（auto:balanced）</a-select-option>
+                <a-select-option value="auto:cost">默认 · 成本优先（auto:cost）</a-select-option>
+                <a-select-option value="auto:quality">默认 · 质量优先（auto:quality）</a-select-option>
+                <a-select-option value="auto:speed">默认 · 速度优先（auto:speed）</a-select-option>
+              </a-select-opt-group>
+              <a-select-opt-group v-if="customGroups.length > 0" label="自定义命名路由组">
+                <a-select-option
+                  v-for="g in customGroups"
+                  :key="g.routeAlias"
+                  :value="g.routeAlias"
+                >
+                  {{ g.displayName }}（{{ g.routeAlias }}）{{ g.enabled ? '' : ' [已停用]' }}
+                </a-select-option>
+              </a-select-opt-group>
+            </a-select>
+          </a-form-item>
+
+          <a-form-item label="策略头覆盖（可选）">
             <a-select
               v-model:value="form.strategy"
               allow-clear
-              placeholder="默认跟随租户策略"
+              placeholder="默认跟随路由组策略"
               style="width: 100%"
             >
               <a-select-option
@@ -209,7 +257,7 @@ async function handleRunSimulate() {
                 :key="opt.value"
                 :value="opt.value"
               >
-                {{ opt.label }}（{{ opt.alias }}）
+                {{ opt.label }}（{{ opt.value }}）
               </a-select-option>
             </a-select>
           </a-form-item>
@@ -278,6 +326,12 @@ async function handleRunSimulate() {
           <div class="decision-head">
             <div class="decision-title-group">
               <span class="decision-title">复杂度与策略评估</span>
+              <a-tag v-if="result.routeAlias" color="blue" class="source-tag">
+                {{ result.routeGroupName ? `${result.routeGroupName} · ${result.routeAlias}` : result.routeAlias }}
+              </a-tag>
+              <a-tag v-if="minQualityTierLabel" color="purple" class="source-tag">
+                保底：{{ minQualityTierLabel }}
+              </a-tag>
               <a-tag v-if="classificationSourceMeta" :color="classificationSourceMeta.color" class="source-tag">
                 {{ classificationSourceMeta.label }}
               </a-tag>
@@ -361,7 +415,7 @@ async function handleRunSimulate() {
 
           <div v-if="result.requiredTags.length > 0" class="tags-line">
             <span class="weights-label">必需能力标签：</span>
-            <a-tag v-for="tag in result.requiredTags" :key="tag" color="blue">{{ tag }}</a-tag>
+            <a-tag v-for="tag in result.requiredTags" :key="tag" color="blue">{{ tagDisplayName(tag) }}</a-tag>
           </div>
         </div>
 
@@ -508,6 +562,16 @@ async function handleRunSimulate() {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.inline-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+  }
 }
 
 .fixed-textarea {

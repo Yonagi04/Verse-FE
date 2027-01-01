@@ -177,11 +177,11 @@ function handleCancel() {
       </div>
 
       <a-form layout="vertical" class="profile-form">
-        <a-form-item label="参与智能路由（model=&quot;auto&quot;）">
+        <a-form-item label="参与默认 auto 路由组（model=&quot;auto&quot;）">
           <div class="switch-row">
             <a-switch v-model:checked="form.participateInAuto" :disabled="!canManage || saving" />
             <span class="field-hint">
-              {{ form.participateInAuto ? '允许被智能路由选中' : '已退出候选池（仍可按别名直连调用）' }}
+              {{ form.participateInAuto ? '允许进入默认 auto 候选池（自定义路由组不受此项限制）' : '已退出默认 auto 候选池（仍可直连调用或显式加入自定义路由组）' }}
             </span>
           </div>
         </a-form-item>

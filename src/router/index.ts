@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import { useUserStore } from '@/stores/user'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 import { usePlaygroundStore } from '@/stores/playground'
 import { hasStoredFlow, cancelAbandonedFlows, readFlow, storedFlowReconciliationPath } from '@/hooks/useExternalAuthFlow'
 import { getFlow } from '@/api/externalAuth'
@@ -111,6 +112,12 @@ const routes: RouteRecordRaw[] = [
     path: '/llm-services',
     name: 'LlmServiceList',
     component: () => import('@/views/llm-service/LlmServiceList.vue'),
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/llm-routing',
+    name: 'LlmRouting',
+    component: () => import('@/views/llm-routing/LlmRoutingPage.vue'),
     meta: { requiresAuth: true },
   },
   {
@@ -231,6 +238,36 @@ router.beforeEach(async (to, _from, next) => {
         const currentTenantId = tenantStore.currentTenantId
         const playground = usePlaygroundStore()
         if (!currentTenantId || !(await playground.refresh(currentTenantId))?.enabled) {
+          next('/dashboard')
+          return
+        }
+      }
+      if (to.path === '/llm-routing') {
+        const currentTenantId = tenantStore.currentTenantId
+        if (!currentTenantId) {
+          const { message } = await import('ant-design-vue')
+          message.warning('当前无权限访问智能路由，请先加入并升级至标准版或尊享版租户')
+          next('/dashboard')
+          return
+        }
+        const tenant = tenantStore.currentTenant
+        let allowed = false
+        if (tenant?.type !== 'PERSONAL') {
+          const planStore = useTenantPlanStore()
+          const plan = planStore.plan?.tenantId === currentTenantId
+            ? planStore.plan
+            : await planStore.fetchPlan(currentTenantId, { silent: true })
+          if (plan && plan.tenantId === currentTenantId) {
+            allowed = plan.entitlement?.smartRoutingEnabled === true
+              || plan.planTier === 'STANDARD'
+              || plan.planTier === 'PREMIUM'
+          } else {
+            allowed = tenant?.planTier === 'STANDARD' || tenant?.planTier === 'PREMIUM'
+          }
+        }
+        if (!allowed) {
+          const { message } = await import('ant-design-vue')
+          message.warning('当前免费版租户无权限访问智能路由，请升级至标准版或尊享版')
           next('/dashboard')
           return
         }

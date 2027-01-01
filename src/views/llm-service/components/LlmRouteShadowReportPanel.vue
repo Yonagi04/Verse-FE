@@ -147,7 +147,7 @@ function tierMeta(tier: string) {
         type="info"
         show-icon
         message="当前尚未开启影子模式"
-        description="请在「策略配置」Tab 中开启“影子模式（Shadow Mode）”并保存，系统将对固定模型调用自动按采样率运行无干扰对比评估。"
+        description="请在「路由组与策略」中选择默认 auto 组并开启“影子对比模式（租户全局唯一）”后保存，系统将对固定模型调用自动按采样率运行无干扰对比评估。"
       />
 
       <a-skeleton v-if="loading && !report" active :paragraph="{ rows: 6 }" />

@@ -4,10 +4,12 @@ import type { Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useThemeStore } from '@/stores/theme'
 import { useTenantStore } from '@/stores/tenant'
+import { useTenantPlanStore } from '@/stores/tenantPlan'
 import { usePlaygroundStore } from '@/stores/playground'
 import {
   ApiOutlined,
   BarChartOutlined,
+  BranchesOutlined,
   DashboardOutlined,
   FileTextOutlined,
   KeyOutlined,
@@ -34,7 +36,21 @@ const router = useRouter()
 const route = useRoute()
 const themeStore = useThemeStore()
 const tenantStore = useTenantStore()
+const planStore = useTenantPlanStore()
 const playgroundStore = usePlaygroundStore()
+
+const showSmartRouting = computed(() => {
+  const activeTenantId = tenantStore.currentTenantId
+  if (!activeTenantId) return false
+  if (planStore.plan?.tenantId === activeTenantId) {
+    return planStore.entitlement?.smartRoutingEnabled === true
+      || planStore.currentTier === 'STANDARD'
+      || planStore.currentTier === 'PREMIUM'
+  }
+  const tenant = tenantStore.currentTenant
+  if (!tenant || tenant.type === 'PERSONAL') return false
+  return tenant.planTier === 'STANDARD' || tenant.planTier === 'PREMIUM'
+})
 
 const overviewItems: NavigationItem[] = [
   { key: '/dashboard', label: '工作台', icon: DashboardOutlined },
@@ -51,6 +67,7 @@ const navigationGroups = computed<NavigationGroup[]>(() => [
     icon: ApiOutlined,
     children: [
       { key: '/llm-services', label: '服务管理', icon: ApiOutlined },
+      ...(showSmartRouting.value ? [{ key: '/llm-routing', label: '智能路由', icon: BranchesOutlined }] : []),
       { key: '/api-keys', label: 'API Key', icon: KeyOutlined },
     ],
   },
@@ -368,7 +385,7 @@ watch(() => tenantStore.currentTenantId, (tenantId) => {
 
 .submenu-expand-enter-to,
 .submenu-expand-leave-from {
-  max-height: 120px;
+  max-height: 180px;
   opacity: 1;
   transform: translateY(0);
 }

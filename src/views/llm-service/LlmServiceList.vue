@@ -1,14 +1,12 @@
 <script setup lang="ts">
 import LlmCostBudgetDrawer from './components/LlmCostBudgetDrawer.vue'
-import LlmRoutingDrawer from './components/LlmRoutingDrawer.vue'
 import { listLlmCostStatuses } from '@/api/llmCostBudget'
 import type { LlmCostStatusBase } from '@/types/llmCostBudget'
 
 import { ref, computed, watch, onMounted, h } from 'vue'
 import { Modal, message } from 'ant-design-vue'
-import { BranchesOutlined, PlusOutlined } from '@ant-design/icons-vue'
+import { PlusOutlined } from '@ant-design/icons-vue'
 import { useTenantStore } from '@/stores/tenant'
-import { useTenantPlanStore } from '@/stores/tenantPlan'
 import { ROLE_PERMISSIONS, PERMISSIONS, type Permission } from '@/utils/constants'
 import {
   listLlmServices,
@@ -37,7 +35,6 @@ import type {
 } from '@/types/llmService'
 
 const tenantStore = useTenantStore()
-const planStore = useTenantPlanStore()
 
 const tenantId = computed(() => tenantStore.currentTenantId)
 const data = ref<LlmServiceListRespDTO | null>(null)
@@ -56,7 +53,6 @@ const compareVisible = ref(false)
 const pickerVisible = ref(false)
 
 const budgetVisible = ref(false), budgetServiceId = ref(''), budgetServiceName = ref('')
-const routingVisible = ref(false)
 const costStates = ref<Record<string, LlmCostStatusBase['budgetState']>>({})
 const costStatusLoading = ref(false)
 function openBudget(record: LlmServiceInfo) { budgetServiceId.value = record.serviceId; budgetServiceName.value = record.name; budgetVisible.value = true }
@@ -310,7 +306,6 @@ watch(tenantId, (tenantId) => {
   detailVisible.value = false
   compareVisible.value = false
   pickerVisible.value = false
-  routingVisible.value = false
   editingRecord.value = null
   detailRecord.value = null
   detailCache.value = {}
@@ -336,14 +331,6 @@ onMounted(fetchTags)
         <p class="page-desc">集中管理租户可调用的模型、供应商接入与计费策略</p>
       </div>
       <div class="page-actions">
-        <a-button
-          :disabled="!tenantId"
-          @click="routingVisible = true"
-        >
-          <BranchesOutlined />
-          智能路由
-          <span v-if="planStore.currentTier === 'FREE'" class="routing-tier-pill">标准版</span>
-        </a-button>
         <a-button
           v-if="canRegister"
           type="primary"
@@ -443,12 +430,6 @@ onMounted(fetchTags)
     />
 
     <LlmCostBudgetDrawer v-if="tenantId && budgetServiceId" v-model:visible="budgetVisible" :tenant-id="tenantId" :service-id="budgetServiceId" :service-name="budgetServiceName" @done="handleServicesChanged" />
-    <LlmRoutingDrawer
-      v-if="tenantId"
-      v-model:visible="routingVisible"
-      :tenant-id="tenantId"
-      :can-manage="canUpdate"
-    />
     <LlmServiceCreateDrawer
       v-if="tenantId"
       v-model:visible="createVisible"
@@ -532,16 +513,6 @@ onMounted(fetchTags)
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-.routing-tier-pill {
-  margin-left: 4px;
-  padding: 0 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  line-height: 18px;
-  color: $color-primary;
-  background: theme-alpha('link', 0.12);
 }
 
 .tenant-select {
