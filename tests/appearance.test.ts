@@ -3,6 +3,7 @@ import { createPinia, disposePinia, setActivePinia, type Pinia } from 'pinia'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { useThemeStore } from '../src/stores/theme'
+import { createAntTheme } from '../src/utils/antTheme'
 import { parseThemeMode, resolveTheme, THEME_STORAGE_KEY } from '../src/utils/appearance'
 import { clearAuth } from '../src/utils/auth'
 
@@ -199,4 +200,19 @@ it('the dark palette meets contrast targets for text, solid buttons and necessar
   expect(contrast(values.link, values.selected)).toBeGreaterThanOrEqual(4.5)
   expect(contrast(values['border-input'], values.surface)).toBeGreaterThanOrEqual(3)
   expect(contrast(values.focus, values.elevated)).toBeGreaterThanOrEqual(3)
+})
+
+it('dark ant theme clears button bottom-shadow outline tokens while preserving focus outline', () => {
+  const scss = readFileSync(new URL('../src/assets/styles/theme.scss', import.meta.url), 'utf8')
+  const dark = scss.split("html[data-theme='dark'] {")[1].split('}')[0]
+  const vars = Object.fromEntries([...dark.matchAll(/(--verse-[\w-]+):\s*([^;]+);/g)].map(match => [match[1], match[2].trim()]))
+  vi.stubGlobal('getComputedStyle', () => ({
+    getPropertyValue: (prop: string) => vars[prop] ?? '',
+  }))
+
+  const themeConfig = createAntTheme('dark')
+  expect(themeConfig.token?.controlOutline).toBe('#69a6ff')
+  expect(themeConfig.components?.Button?.controlOutline).toBe('transparent')
+  expect(themeConfig.components?.Button?.controlTmpOutline).toBe('transparent')
+  expect(themeConfig.components?.Button?.colorErrorOutline).toBe('transparent')
 })

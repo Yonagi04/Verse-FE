@@ -52,7 +52,16 @@ export function createAntTheme(mode: ResolvedTheme): ThemeConfig {
       Tabs: { colorPrimary: color('link'), colorPrimaryHover: color('link-hover'), colorPrimaryActive: color('link') },
       Pagination: { colorPrimary: color('link'), colorPrimaryHover: color('link-hover'), colorPrimaryActive: color('link') },
       Table: { colorFillAlter: color('subtle'), controlItemBgActive: color('selected'), controlItemBgActiveHover: color('hover') },
-      Button: { colorError: color('danger-solid'), colorErrorHover: color('danger-hover'), colorErrorActive: color('danger-active') },
+      Button: {
+        colorError: color('danger-solid'),
+        colorErrorHover: color('danger-hover'),
+        colorErrorActive: color('danger-active'),
+        // Ant Design uses controlOutline/controlTmpOutline/colorErrorOutline as a 2px bottom
+        // button shadow; opaque focus/fill tokens would render a bright bottom strip in dark mode.
+        controlOutline: 'transparent',
+        controlTmpOutline: 'transparent',
+        colorErrorOutline: 'transparent',
+      },
     },
   }
 }
