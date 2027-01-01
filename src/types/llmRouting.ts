@@ -7,6 +7,15 @@ export type UnpricedModelPolicy = 'MEDIAN_FALLBACK' | 'PENALIZE'
 /** 复杂度档位 */
 export type ComplexityTier = 'L1_SIMPLE' | 'L2_MODERATE' | 'L3_COMPLEX' | 'L4_REASONING'
 
+/** 最低能力档位保底（可选，空表示按复杂度自适应） */
+export type MinQualityTier = 'L2_MODERATE' | 'L3_COMPLEX'
+
+/** 自定义路由组成员模型实时状态 */
+export type RouteGroupMemberStatus = 'ACTIVE' | 'DISABLED' | 'DELETED'
+
+/** 用量分析中路由别名所属组的当前状态 */
+export type RouteAliasGroupStatus = 'DEFAULT' | 'ACTIVE' | 'DISABLED' | 'DELETED'
+
 /** 任务领域 */
 export type TaskDomain = 'GENERAL' | 'CODING' | 'REASONING'
 
@@ -60,8 +69,12 @@ export interface LlmRoutePolicyRespDTO {
   globalEnabled: boolean
   policyId: string | null
   routeAlias: string
+  /** 租户级智能路由功能总开关（关闭后默认 auto 组与所有自定义组均不可用） */
   enabled: boolean
+  /** 默认 auto 组独立开关（关闭不影响已启用的自定义命名路由组） */
+  defaultGroupEnabled?: boolean
   defaultStrategy: RouteStrategy
+  minQualityTier?: MinQualityTier | null
   weightCapability: number | null
   weightCost: number | null
   weightLatency: number | null
@@ -76,13 +89,16 @@ export interface LlmRoutePolicyRespDTO {
   unpricedModelPolicy: UnpricedModelPolicy
   shadowModeEnabled: boolean
   version: number
+  updatedAt?: string | null
   models: ModelRouteProfileItem[]
 }
 
 /** POST /api/v1/llm-routing/policy/update 请求 DTO */
 export interface LlmRoutePolicyUpdateReqDTO {
   enabled: boolean
+  defaultGroupEnabled?: boolean
   defaultStrategy: RouteStrategy
+  minQualityTier?: MinQualityTier | null
   weightCapability: number | null
   weightCost: number | null
   weightLatency: number | null
@@ -92,6 +108,95 @@ export interface LlmRoutePolicyUpdateReqDTO {
   maxFailoverAttempts: number
   unpricedModelPolicy: UnpricedModelPolicy
   shadowModeEnabled: boolean
+  expectedVersion: number
+}
+
+/** 自定义命名路由组成员模型实时视图 */
+export interface RouteGroupMemberModelItem {
+  serviceId: string
+  name: string
+  provider: string | null
+  modelName: string | null
+  memberStatus: RouteGroupMemberStatus | string
+  participateInAuto: boolean
+  effectiveTier: number | null
+  tagCodes: string[]
+}
+
+/** 单条自定义命名路由组详情响应 DTO */
+export interface LlmRouteGroupItemRespDTO {
+  policyId: string
+  routeAlias: string
+  slug: string
+  displayName: string
+  description: string | null
+  enabled: boolean
+  defaultStrategy: RouteStrategy
+  minQualityTier: MinQualityTier | null
+  weightCapability: number | null
+  weightCost: number | null
+  weightLatency: number | null
+  weightAvailability: number | null
+  effectiveWeightCapability: number
+  effectiveWeightCost: number
+  effectiveWeightLatency: number
+  effectiveWeightAvailability: number
+  sessionStickinessEnabled: boolean
+  stickinessTtlSeconds: number
+  maxFailoverAttempts: number
+  unpricedModelPolicy: UnpricedModelPolicy
+  version: number
+  updatedAt?: string | null
+  activeModelCount: number
+  invalidModelCount: number
+  members: RouteGroupMemberModelItem[]
+}
+
+/** GET /api/v1/llm-routing/groups 响应 DTO */
+export interface LlmRouteGroupListRespDTO {
+  entitled: boolean
+  globalEnabled: boolean
+  routingMasterEnabled: boolean
+  usedCount: number
+  maxCount: number
+  groups: LlmRouteGroupItemRespDTO[]
+}
+
+/** POST /api/v1/llm-routing/groups/create 请求 DTO */
+export interface LlmRouteGroupCreateReqDTO {
+  slug: string
+  displayName: string
+  description?: string | null
+  enabled: boolean
+  serviceIds: string[]
+  defaultStrategy: RouteStrategy
+  minQualityTier?: MinQualityTier | null
+  weightCapability: number | null
+  weightCost: number | null
+  weightLatency: number | null
+  weightAvailability: number | null
+  sessionStickinessEnabled: boolean
+  stickinessTtlSeconds: number
+  maxFailoverAttempts: number
+  unpricedModelPolicy: UnpricedModelPolicy
+}
+
+/** POST /api/v1/llm-routing/groups/{policyId}/update 请求 DTO */
+export interface LlmRouteGroupUpdateReqDTO {
+  displayName: string
+  description?: string | null
+  enabled: boolean
+  serviceIds: string[]
+  defaultStrategy: RouteStrategy
+  minQualityTier?: MinQualityTier | null
+  weightCapability: number | null
+  weightCost: number | null
+  weightLatency: number | null
+  weightAvailability: number | null
+  sessionStickinessEnabled: boolean
+  stickinessTtlSeconds: number
+  maxFailoverAttempts: number
+  unpricedModelPolicy: UnpricedModelPolicy
   expectedVersion: number
 }
 
@@ -108,6 +213,8 @@ export interface LlmServiceRouteProfileUpdateReqDTO {
 /** POST /api/v1/llm-routing/simulate 请求 DTO */
 export interface LlmRouteSimulateReqDTO {
   operation?: RouteSimulateOperation
+  /** 目标路由别名（默认 auto，支持 4 个内置策略别名及自定义 auto:<slug>） */
+  routeAlias?: string
   prompt: string
   systemPrompt?: string
   strategy?: RouteStrategy
@@ -168,6 +275,9 @@ export interface SemanticInsightItem {
 /** POST /api/v1/llm-routing/simulate 响应 DTO */
 export interface LlmRouteSimulateRespDTO {
   operation: RouteSimulateOperation | string
+  routeAlias?: string | null
+  routeGroupName?: string | null
+  minQualityTier?: MinQualityTier | string | null
   effectiveStrategy: RouteStrategy | string
   weightCapability: number
   weightCost: number
@@ -194,6 +304,69 @@ export const ROUTING_POLICY_VERSION_CONFLICT_CODE = 'A000718'
 
 /** 系统保留路由别名错误码 */
 export const LLM_NAME_RESERVED_CODE = 'A000717'
+
+/** 自定义路由组别名冲突错误码 */
+export const ROUTING_GROUP_ALIAS_DUPLICATED_CODE = 'A000720'
+
+/** 自定义路由组不存在错误码 */
+export const ROUTING_GROUP_NOT_EXIST_CODE = 'A000721'
+
+/** 自定义路由组候选模型为空错误码 */
+export const ROUTING_GROUP_MODELS_EMPTY_CODE = 'A000722'
+
+/** 套餐自定义路由组配额超限错误码 */
+export const PLAN_ROUTE_GROUP_LIMIT_EXCEEDED_CODE = 'A001816'
+
+/** 禁止用作自定义命名路由组 slug 的系统保留词集合 */
+export const RESERVED_ROUTE_GROUP_SLUGS = new Set([
+  'balanced', 'cost', 'quality', 'speed', 'default', 'system',
+])
+
+/** 自定义路由组 slug 语法规范（小写字母或数字开头，长度 2~32） */
+export const CUSTOM_ROUTE_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{1,31}$/
+
+/** 最低能力档位保底选项 */
+export const MIN_QUALITY_TIER_OPTIONS: Array<{ value: MinQualityTier | ''; label: string; desc: string }> = [
+  { value: '', label: '不限制（按任务复杂度自适应）', desc: '沿用系统复杂度分类自动决定的质量门槛' },
+  { value: 'L2_MODERATE', label: '至少 L2（常规主力及以上）', desc: '简单任务也不降档至 T1 轻量模型，保障稳定底线' },
+  { value: 'L3_COMPLEX', label: '至少 L3（旗舰高能及以上）', desc: '全量请求均以旗舰/深度推理档位作为最低质量门槛' },
+]
+
+export const MIN_QUALITY_TIER_LABELS: Record<string, string> = {
+  L2_MODERATE: '至少 L2（常规主力）',
+  L3_COMPLEX: '至少 L3（旗舰高能）',
+}
+
+/** 校验并规范化自定义命名路由组 slug */
+export function validateCustomRouteSlug(rawInput: string | null | undefined): {
+  valid: boolean
+  normalizedSlug: string
+  alias: string
+  message: string | null
+} {
+  const trimmed = (rawInput ?? '').trim().toLowerCase()
+  const slug = trimmed.startsWith('auto:') ? trimmed.slice('auto:'.length) : trimmed
+  if (!slug) {
+    return { valid: false, normalizedSlug: '', alias: '', message: '请输入路由别名标识（如 coding、support）' }
+  }
+  if (!CUSTOM_ROUTE_SLUG_PATTERN.test(slug)) {
+    return {
+      valid: false,
+      normalizedSlug: slug,
+      alias: `auto:${slug}`,
+      message: '仅支持小写字母、数字、连字符(-)与下划线(_)，须以字母或数字开头，长度 2~32 位',
+    }
+  }
+  if (RESERVED_ROUTE_GROUP_SLUGS.has(slug)) {
+    return {
+      valid: false,
+      normalizedSlug: slug,
+      alias: `auto:${slug}`,
+      message: `「${slug}」为系统保留策略词，请更换其他标识`,
+    }
+  }
+  return { valid: true, normalizedSlug: slug, alias: `auto:${slug}`, message: null }
+}
 
 export interface RouteStrategyOption {
   value: RouteStrategy
@@ -361,6 +534,18 @@ export function formatEstimatedCostFen(costFen: number | null, unpriced: boolean
 }
 
 /** GET /api/v1/llm-routing/analytics 响应 DTO */
+export interface RouteAliasStatItem {
+  routeAlias: string
+  displayName: string
+  groupStatus: RouteAliasGroupStatus | string
+  requestCount: number
+  ratio: string
+  totalTokens: number
+  actualCostFen: string
+  estimatedSavingsFen: string | null
+  savingsRate: string | null
+}
+
 export interface LlmRouteAnalyticsRespDTO {
   entitled: boolean
   canReadAll: boolean
@@ -368,6 +553,8 @@ export interface LlmRouteAnalyticsRespDTO {
   to: string | null
   windowDays: number
   maxSupportedDays: number
+  selectedRouteAlias?: string | null
+  routeAliasDistribution?: RouteAliasStatItem[]
   summary: {
     totalApiRequests: number
     routedRequests: number
@@ -496,4 +683,13 @@ export function formatRatioPercent(ratioStr: string | null | undefined): string 
   const val = Number(ratioStr)
   if (!Number.isFinite(val)) return '0%'
   return `${(val * 100).toFixed(1)}%`
+}
+
+/** 格式化路由策略最近更新时间（空值返回暂未更新） */
+export function formatPolicyUpdatedAt(value: string | null | undefined): string {
+  if (!value) return '暂未更新'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return value
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }

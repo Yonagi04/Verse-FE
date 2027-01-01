@@ -2,6 +2,10 @@ import type { AxiosRequestConfig } from 'axios'
 import http from './request'
 import type {
   LlmRouteAnalyticsRespDTO,
+  LlmRouteGroupCreateReqDTO,
+  LlmRouteGroupItemRespDTO,
+  LlmRouteGroupListRespDTO,
+  LlmRouteGroupUpdateReqDTO,
   LlmRoutePolicyRespDTO,
   LlmRoutePolicyUpdateReqDTO,
   LlmRouteShadowReportRespDTO,
@@ -32,6 +36,36 @@ export function updateLlmServiceRouteProfile(
   return http.post(`/llm-routing/models/${serviceId}/profile/update`, params, config)
 }
 
+/** 查询当前租户全部自定义命名路由组及套餐配额概览 */
+export function listLlmRouteGroups(config?: AxiosRequestConfig): Promise<LlmRouteGroupListRespDTO> {
+  return http.get('/llm-routing/groups', config)
+}
+
+/** 创建自定义命名路由组（管理员 + 付费套餐配额校验） */
+export function createLlmRouteGroup(
+  params: LlmRouteGroupCreateReqDTO,
+  config?: AxiosRequestConfig,
+): Promise<LlmRouteGroupItemRespDTO> {
+  return http.post('/llm-routing/groups/create', params, config)
+}
+
+/** 更新自定义命名路由组配置与候选模型列表（管理员 + 乐观锁） */
+export function updateLlmRouteGroup(
+  policyId: string,
+  params: LlmRouteGroupUpdateReqDTO,
+  config?: AxiosRequestConfig,
+): Promise<LlmRouteGroupItemRespDTO> {
+  return http.post(`/llm-routing/groups/${policyId}/update`, params, config)
+}
+
+/** 删除自定义命名路由组（管理员） */
+export function deleteLlmRouteGroup(
+  policyId: string,
+  config?: AxiosRequestConfig,
+): Promise<boolean> {
+  return http.post(`/llm-routing/groups/${policyId}/delete`, null, config)
+}
+
 /** 只读 Dry-Run 智能路由模拟评估（零上游调用、零计费与限流副作用） */
 export function simulateLlmRoute(
   params: LlmRouteSimulateReqDTO,
@@ -40,7 +74,7 @@ export function simulateLlmRoute(
   return http.post('/llm-routing/simulate', params, config)
 }
 
-/** 查询当前租户指定时间窗内的智能路由效果与参考旗舰省费分析 */
+/** 查询当前租户指定时间窗内的智能路由效果与参考旗舰省费分析（支持按 routeAlias 下钻） */
 export function getLlmRouteAnalytics(
   params?: {
     from?: string
@@ -48,6 +82,7 @@ export function getLlmRouteAnalytics(
     userId?: string
     apiKeyId?: string
     serviceId?: string
+    routeAlias?: string
   },
   config?: AxiosRequestConfig,
 ): Promise<LlmRouteAnalyticsRespDTO> {

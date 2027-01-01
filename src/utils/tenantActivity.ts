@@ -41,6 +41,9 @@ const actionByType: Record<string, string> = {
   LLM_SERVICE_DISABLED: '停用了模型服务',
   LLM_SERVICE_REMOVED: '移除了模型服务',
   LLM_ROUTING_POLICY_UPDATED: '更新了智能路由策略',
+  LLM_ROUTING_GROUP_CREATED: '创建了自定义路由组',
+  LLM_ROUTING_GROUP_UPDATED: '更新了自定义路由组',
+  LLM_ROUTING_GROUP_DELETED: '删除了自定义路由组',
   LLM_SERVICE_ROUTE_PROFILE_UPDATED: '更新了模型路由画像',
 }
 
@@ -58,7 +61,12 @@ const changedFieldLabels: Record<string, string> = {
   modelName: '模型名称',
   credential: '访问凭据',
   enabled: '启用状态',
+  defaultGroupEnabled: '默认 auto 组开关',
   defaultStrategy: '默认路由策略',
+  minQualityTier: '最低能力档位保底',
+  displayName: '路由组名称',
+  routeAlias: '路由别名',
+  models: '候选模型池',
   weights: '四维评分权重',
   sessionStickiness: '会话粘性设置',
   maxFailoverAttempts: '最大故障切换次数',

@@ -32,6 +32,7 @@ export interface TenantPlanEntitlement {
   enterpriseCloudProtocolEnabled: boolean
   fallbackEnabled: boolean
   smartRoutingEnabled: boolean
+  maxCustomRouteGroups?: number
   peakPricingEnabled: boolean
   maxApiKeys: number
   maxRpm: number
@@ -64,11 +65,12 @@ export interface TenantPlanUsage {
   llmServiceCount: number
   activeApiKeyCount: number
   playgroundPresetCount: number
+  customRouteGroupCount?: number
 }
 
 /** 降级后超出当前方案配额的软超限项 */
 export interface TenantSoftLockedItem {
-  resource: 'MEMBERS' | 'ADMINS' | 'LLM_SERVICES' | 'API_KEYS' | 'PLAYGROUND_PRESETS' | string
+  resource: 'MEMBERS' | 'ADMINS' | 'LLM_SERVICES' | 'API_KEYS' | 'PLAYGROUND_PRESETS' | 'ROUTE_GROUPS' | string
   label: string
   used: number
   limit: number
