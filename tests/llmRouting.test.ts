@@ -930,9 +930,26 @@ describe('智能路由独立页、自定义路由组编辑器、模拟调试与�
     expect(groupPanelSfc).toContain('overflow-y: auto !important')
 
     const onUpdate = vi.fn()
+    const baseGroup = buildGroupItem()
+    const groupWithUnsupported = buildGroupItem({
+      invalidModelCount: 2,
+      members: [
+        ...baseGroup.members,
+        {
+          serviceId: '298',
+          name: 'openai/text-embedding-3-small',
+          provider: 'openai',
+          modelName: 'text-embedding-3-small',
+          memberStatus: 'UNSUPPORTED',
+          participateInAuto: false,
+          effectiveTier: null,
+          tagCodes: [],
+        },
+      ],
+    })
     mountComponent(CustomRouteGroupPanel, {
       mode: 'edit',
-      group: buildGroupItem(),
+      group: groupWithUnsupported,
       allModels: buildPolicyResp().models,
       tagDictionary: [
         { code: 'tool_use', displayName: '工具调用', sortOrder: 1 },
@@ -955,6 +972,7 @@ describe('智能路由独立页、自定义路由组编辑器、模拟调试与�
     expect(rendered).not.toContain('鼓励完善定价')
     expect(rendered).toContain('未参与默认 auto')
     expect(rendered).toContain('legacy/retired-coder（已删除）')
+    expect(rendered).toContain('openai/text-embedding-3-small（不支持对话路由）')
     expect(rendered).toContain('更新于 2027-01-01 19:45:00')
     expect(rendered).not.toContain('生效权重')
     expect(rendered).toContain('开启后覆盖策略默认权重，四项总和须为 100')

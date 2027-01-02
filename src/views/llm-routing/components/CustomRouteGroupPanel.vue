@@ -236,6 +236,12 @@ function removeInvalidMembers() {
   draft.serviceIds = draft.serviceIds.filter((id) => activeModelIdSet.value.has(id))
 }
 
+function invalidMemberStatusLabel(status: string): string {
+  if (status === 'DELETED') return '已删除'
+  if (status === 'UNSUPPORTED') return '不支持对话路由'
+  return '已停用'
+}
+
 function handleSelectStrategy(strategy: RouteStrategy) {
   if (!props.canEdit || props.saving) return
   draft.defaultStrategy = strategy
@@ -465,13 +471,13 @@ function handleConfirmDelete() {
         type="warning"
         show-icon
         class="invalid-alert"
-        :message="`当前包含 ${invalidMembers.length} 个已停用或已删除的模型（运行时将自动跳过）`"
+        :message="`当前包含 ${invalidMembers.length} 个已停用、已删除或不支持对话路由的模型（运行时将自动跳过）`"
       >
         <template #description>
           <div class="invalid-members-body">
             <div class="invalid-chips">
               <a-tag v-for="m in invalidMembers" :key="m.serviceId" color="orange">
-                {{ m.name }}（{{ m.memberStatus === 'DELETED' ? '已删除' : '已停用' }}）
+                {{ m.name }}（{{ invalidMemberStatusLabel(m.memberStatus) }}）
               </a-tag>
             </div>
             <a-button v-if="canEdit" size="small" @click="removeInvalidMembers">

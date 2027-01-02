@@ -11,7 +11,7 @@ export type ComplexityTier = 'L1_SIMPLE' | 'L2_MODERATE' | 'L3_COMPLEX' | 'L4_RE
 export type MinQualityTier = 'L2_MODERATE' | 'L3_COMPLEX'
 
 /** 自定义路由组成员模型实时状态 */
-export type RouteGroupMemberStatus = 'ACTIVE' | 'DISABLED' | 'DELETED'
+export type RouteGroupMemberStatus = 'ACTIVE' | 'DISABLED' | 'DELETED' | 'UNSUPPORTED'
 
 /** 用量分析中路由别名所属组的当前状态 */
 export type RouteAliasGroupStatus = 'DEFAULT' | 'ACTIVE' | 'DISABLED' | 'DELETED'
