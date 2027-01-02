@@ -727,7 +727,7 @@ describe('智能模型路由工具函数、自定义路由组校验、API 客户
     expect(policyEvt.action).toBe('更新了智能路由策略')
     expect(policyEvt.detailText).toContain('默认 auto 组开关、默认路由策略、最低能力档位保底、四维评分权重、影子模式')
 
-    const groupEvt = formatTenantActivity({
+    const groupCreatedEvt = formatTenantActivity({
       eventId: '3',
       activityType: 'LLM_ROUTING_GROUP_CREATED',
       category: 'LLM_SERVICE',
@@ -735,14 +735,48 @@ describe('智能模型路由工具函数、自定义路由组校验、API 客户
       actorUserId: '10',
       actorUsername: 'alice',
       actorNickname: 'Alice',
-      targetType: 'LLM_ROUTE_GROUP',
-      targetId: '9101',
-      targetName: 'auto:coding',
-      details: { changedFields: ['displayName', 'models'] },
-      createdAt: '2026-12-27T10:10:00',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: { routeAlias: 'auto:coding', displayName: '研发代码旗舰池', modelCount: 3 },
+      occurredAt: '2026-12-27T10:10:00',
     })
-    expect(groupEvt.action).toBe('创建了自定义路由组')
-    expect(groupEvt.detailText).toContain('路由组名称、候选模型池')
+    expect(groupCreatedEvt.action).toBe('创建了自定义路由组')
+    expect(groupCreatedEvt.detailText).toBe('路由组：研发代码旗舰池（auto:coding）；候选模型：3 个')
+
+    const groupUpdatedEvt = formatTenantActivity({
+      eventId: '4',
+      activityType: 'LLM_ROUTING_GROUP_UPDATED',
+      category: 'LLM_SERVICE',
+      actorType: 'USER',
+      actorUserId: '10',
+      actorUsername: 'alice',
+      actorNickname: 'Alice',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: { routeAlias: 'auto:coding', changedFields: ['displayName', 'models'] },
+      occurredAt: '2026-12-27T10:12:00',
+    })
+    expect(groupUpdatedEvt.action).toBe('更新了自定义路由组')
+    expect(groupUpdatedEvt.detailText).toBe('路由组：auto:coding；变更：路由组名称、候选模型池')
+
+    const groupDeletedEvt = formatTenantActivity({
+      eventId: '5',
+      activityType: 'LLM_ROUTING_GROUP_DELETED',
+      category: 'LLM_SERVICE',
+      actorType: 'USER',
+      actorUserId: '10',
+      actorUsername: 'alice',
+      actorNickname: 'Alice',
+      targetType: 'TENANT',
+      targetId: '100',
+      targetName: '研发团队',
+      details: { routeAlias: 'auto:coding', displayName: '研发代码旗舰池' },
+      occurredAt: '2026-12-27T10:15:00',
+    })
+    expect(groupDeletedEvt.action).toBe('删除了自定义路由组')
+    expect(groupDeletedEvt.detailText).toBe('路由组：研发代码旗舰池（auto:coding）')
 
     const profileEvt = formatTenantActivity({
       eventId: '2',

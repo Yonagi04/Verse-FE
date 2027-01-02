@@ -276,6 +276,9 @@ export interface TenantActivityDetails {
   provider?: string
   modelName?: string
   credentialChanged?: boolean
+  routeAlias?: string
+  displayName?: string
+  modelCount?: number
   [key: string]: unknown
 }
 

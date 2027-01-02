@@ -131,6 +131,16 @@ function formatDetails(details: TenantActivityDetails): string | null {
   const parts: string[] = []
   if (typeof details.period === 'string') parts.push(`周期：${({ DAY: '日', WEEK: '周', MONTH: '月' } as Record<string, string>)[details.period] || details.period}`)
   if (typeof details.retryAt === 'string') parts.push(`预计恢复：${formatBudgetDateTime(details.retryAt)}`)
+  const routeDisplayName = typeof details.displayName === 'string' ? details.displayName.trim() : ''
+  const routeAlias = typeof details.routeAlias === 'string' ? details.routeAlias.trim() : ''
+  if (routeDisplayName && routeAlias && routeDisplayName !== routeAlias) {
+    parts.push(`路由组：${routeDisplayName}（${routeAlias}）`)
+  } else if (routeDisplayName || routeAlias) {
+    parts.push(`路由组：${routeDisplayName || routeAlias}`)
+  }
+  if (typeof details.modelCount === 'number' && Number.isFinite(details.modelCount)) {
+    parts.push(`候选模型：${details.modelCount} 个`)
+  }
   if (Array.isArray(details.changedFields) && details.changedFields.length > 0) {
     parts.push(`变更：${details.changedFields.map((field) => changedFieldLabels[field] ?? field).join('、')}`)
   }
